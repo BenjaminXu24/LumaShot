@@ -30,7 +30,7 @@ swift test
 open build/LumaShot.app
 ```
 
-Open `Package.swift` in Xcode for debugging. Tests exercise bitmap rendering, stitching, and local storage; they do not request Screen Recording or Accessibility approval. Actual capture checks belong in a local desktop session with the appropriate approval:
+Open `Package.swift` in Xcode for debugging. Keep Translation weak-link flags paired with `-Xfrontend` / `-Xlinker` as in `Package.swift`; `python3 scripts/check-translation-link-flags.py` rejects the driver-flag form that makes swiftc treat `Translation` as an input file. Tests exercise bitmap rendering, stitching, and local storage; they do not request Screen Recording or Accessibility approval. Actual capture checks belong in a local desktop session with the appropriate approval:
 
 ```sh
 mkdir -p build
