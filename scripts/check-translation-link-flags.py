@@ -100,6 +100,24 @@ let disableTranslationAutolink: [SwiftSetting] = [
 ]
 '''
 
+BAD_LINKER_FLAGS = '''
+let weakTranslationLink: [LinkerSetting] = [
+    .unsafeFlags(
+        ["-weak_framework", "Translation"],
+        .when(platforms: [.macOS])
+    )
+]
+let disableTranslationAutolink: [SwiftSetting] = [
+    .unsafeFlags(
+        [
+            "-Xfrontend", "-disable-autolink-framework",
+            "-Xfrontend", "Translation"
+        ],
+        .when(platforms: [.macOS])
+    )
+]
+'''
+
 GOOD_FRONTEND_FLAGS = '''
 let weakTranslationLink: [LinkerSetting] = [
     .unsafeFlags(
@@ -129,8 +147,20 @@ def self_test() -> None:
     else:
         raise SystemExit("self-test: driver-flag fixture must fail")
 
+    try:
+        check(BAD_LINKER_FLAGS)
+    except SystemExit as error:
+        message = str(error)
+        if "-Xlinker" not in message or "-weak_framework" not in message:
+            raise SystemExit(f"self-test: linker fixture failed with the wrong message: {message}") from error
+    else:
+        raise SystemExit("self-test: missing -Xlinker fixture must fail")
+
     check(GOOD_FRONTEND_FLAGS)
-    print("OK: self-test caught the driver-flag Translation mistake and accepted -Xfrontend pairing.")
+    print(
+        "OK: self-test caught the driver-flag and missing -Xlinker Translation "
+        "mistakes and accepted -Xfrontend / -Xlinker pairing."
+    )
 
 
 def main(argv: list[str]) -> int:
