@@ -15,3 +15,5 @@ DerivedData/
 .vs/
 *.user
 *.pfx
+__pycache__/
+*.pyc

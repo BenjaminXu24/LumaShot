@@ -118,7 +118,7 @@ For optional Developer ID signing, Apple submission, ticket stapling, and Gateke
 
 ## Validation and limitations
 
-The initial development checks passed **17 automated tests** covering exact stitching pixels, fixed headers/footers, sparse content, repeated/unrelated frames, height limits, native image resolution, annotation coordinates, mosaic, undo/redo, and storage retention. Real ScreenCaptureKit display capture was exercised at **2880 × 1800**; captured test screen pixels were discarded. Native editor Copy/Undo routing and background selection-panel keyboard focus were also checked.
+The automated test suite covers exact stitching pixels, fixed headers/footers, sparse content, repeated/unrelated frames, height limits, native image resolution, annotation coordinates, mosaic, undo/redo, and storage retention. Real ScreenCaptureKit display capture was exercised at **2880 × 1800**; captured test screen pixels were discarded. Native editor Copy/Undo routing and background selection-panel keyboard focus were also checked.
 
 This is an **early-stage release**:
 
