@@ -32,6 +32,8 @@ jobs:
           swift --version
       - name: Translation link flags
         run: python3 scripts/check-translation-link-flags.py --self-test
+      - name: App version sync
+        run: python3 scripts/check-app-version-sync.py --self-test
       - name: Tests
         run: swift test
 
