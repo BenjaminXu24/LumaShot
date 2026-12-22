@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Native macOS region, window, and full-screen recording to H.264 MP4, with optional system audio and microphone, menu bar timer, and local save. Region and window recording reuse the frozen selection overlay.
+
 ### Changed
 
 - Region selection now freezes each display, dims the freeze at 46% black, and shows the original pixels inside the selection. Size labels report Retina pixels. Region results are cropped from the freeze instead of capturing a second time.

@@ -389,17 +389,7 @@ final class CaptureService: ObservableObject {
     }
 
     private func captureFrozenDisplays(content: SCShareableContent) async throws -> [CGDirectDisplayID: FrozenScreenFrame] {
-        var frames: [CGDirectDisplayID: FrozenScreenFrame] = [:]
-        for screen in NSScreen.screens {
-            guard let displayID = screen.displayID else { continue }
-            let image = try await captureImage(content: content, screen: screen, rect: screen.frame)
-            let scale = screen.backingScaleFactor
-            if let frame = FrozenScreenFrame(displayID: displayID, image: image, scale: scale, pointSize: screen.frame.size) {
-                frames[displayID] = frame
-            }
-        }
-        guard !frames.isEmpty else { throw CaptureFailure.message("无法冻结当前屏幕画面，请重试。") }
-        return frames
+        try await FrozenDisplayCapture.captureAll(content: content)
     }
 
     private func cropFrozen(_ selection: SelectionOverlay.Selection) -> CGImage? {

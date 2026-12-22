@@ -135,7 +135,19 @@ struct DashboardView: View {
                 }
                 HStack(spacing: 12) {
                     ForEach(CaptureMode.allCases) { mode in
-                        CaptureCard(mode: mode, disabled: model.captureInProgress) { model.capture(mode) }
+                        CaptureCard(mode: mode, disabled: model.captureInProgress || model.recordingIsActive) { model.capture(mode) }
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("录一段屏幕").font(.system(size: 14, weight: .semibold))
+                    Spacer()
+                    Text("全局快捷键 · Control + Shift + 5 / 6 / 7").font(.system(size: 10)).foregroundStyle(Palette.muted)
+                }
+                HStack(spacing: 12) {
+                    ForEach(RecordingMode.allCases) { mode in
+                        RecordingCard(mode: mode, disabled: model.captureInProgress || model.recordingIsActive) { model.record(mode) }
                     }
                 }
             }
@@ -144,7 +156,7 @@ struct DashboardView: View {
                     Image(systemName: "hand.raised.circle").font(.system(size: 22)).foregroundStyle(Palette.accent)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("第一次见面，先开启屏幕录制权限").font(.system(size: 11, weight: .semibold))
-                        Text("macOS 需要你的授权，才可以捕捉其他应用的画面。")
+                        Text("macOS 需要你的授权，才可以捕捉其他应用的画面和录屏。")
                             .font(.system(size: 10)).foregroundStyle(Palette.muted)
                     }
                     Spacer()
@@ -216,7 +228,7 @@ struct DashboardView: View {
                     }.foregroundStyle(.white).padding(.horizontal, 17).frame(height: 40)
                         .background(Palette.accent.gradient, in: RoundedRectangle(cornerRadius: 10))
                         .shadow(color: Palette.accent.opacity(0.24), radius: 9, y: 5)
-                }.buttonStyle(LiftButtonStyle()).disabled(model.captureInProgress).padding(.top, 23)
+                }.buttonStyle(LiftButtonStyle()).disabled(model.captureInProgress || model.recordingIsActive).padding(.top, 23)
             }.padding(.leading, 29).padding(.vertical, 21)
             Spacer(minLength: 10)
             HeroIllustration().frame(width: 337, height: 225).padding(.trailing, 17)
@@ -239,6 +251,33 @@ struct KeyCap: View {
 
 struct CaptureCard: View {
     let mode: CaptureMode
+    var disabled: Bool
+    var action: () -> Void
+    @State private var hovered = false
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Image(systemName: mode.symbol).font(.system(size: 21, weight: .regular)).foregroundStyle(Palette.accent)
+                        .frame(width: 34, height: 34).background(Palette.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .medium)).foregroundStyle(hovered ? Palette.accent : Palette.muted.opacity(0.45))
+                }
+                Text(mode.title).font(.system(size: 13, weight: .semibold)).padding(.top, 12)
+                Text(mode.subtitle).font(.system(size: 10)).foregroundStyle(Palette.muted).padding(.top, 6).lineLimit(1).minimumScaleFactor(0.8)
+                HStack(spacing: 4) { KeyCap(text: "⌃"); KeyCap(text: "⇧"); KeyCap(text: mode.keyNumber) }.padding(.top, 12)
+            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.white, in: RoundedRectangle(cornerRadius: 13))
+                .overlay(RoundedRectangle(cornerRadius: 13).stroke(hovered ? Palette.accent.opacity(0.55) : Palette.border.opacity(0.8)))
+                .shadow(color: Palette.accent.opacity(hovered ? 0.08 : 0), radius: 12, y: 4)
+                .offset(y: hovered && !Motion.reduce ? -2 : 0)
+        }.buttonStyle(.plain).disabled(disabled).onHover { hovered = $0 }
+            .animation(Motion.easeOut(0.16), value: hovered)
+    }
+}
+
+struct RecordingCard: View {
+    let mode: RecordingMode
     var disabled: Bool
     var action: () -> Void
     @State private var hovered = false

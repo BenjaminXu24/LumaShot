@@ -38,7 +38,8 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("AppKit"), .linkedFramework("SwiftUI"),
                 .linkedFramework("ScreenCaptureKit"), .linkedFramework("Carbon"),
-                .linkedFramework("Vision")
+                .linkedFramework("Vision"), .linkedFramework("AVFoundation"),
+                .linkedFramework("CoreMedia")
             ] + weakTranslationLink
         ),
         .testTarget(

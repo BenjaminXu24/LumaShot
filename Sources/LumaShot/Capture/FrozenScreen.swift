@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ScreenCaptureKit
 
 /// One frozen display capture used by the selection overlay.
 /// The original stays at native Retina pixels; `dimmed` is computed once.
@@ -146,5 +147,56 @@ enum CaptureTiming {
 extension NSScreen {
     var displayID: CGDirectDisplayID? {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+}
+
+/// Still capture used to freeze each display before the selection overlay.
+enum FrozenDisplayCapture {
+    enum Failure: LocalizedError {
+        case message(String)
+        var errorDescription: String? {
+            switch self { case .message(let message): return message }
+        }
+    }
+
+    @MainActor
+    static func captureAll(content: SCShareableContent) async throws -> [CGDirectDisplayID: FrozenScreenFrame] {
+        var frames: [CGDirectDisplayID: FrozenScreenFrame] = [:]
+        for screen in NSScreen.screens {
+            guard let displayID = screen.displayID else { continue }
+            let image = try await captureImage(content: content, screen: screen, rect: screen.frame)
+            if let frame = FrozenScreenFrame(
+                displayID: displayID,
+                image: image,
+                scale: screen.backingScaleFactor,
+                pointSize: screen.frame.size
+            ) {
+                frames[displayID] = frame
+            }
+        }
+        guard !frames.isEmpty else { throw Failure.message("无法冻结当前屏幕画面，请重试。") }
+        return frames
+    }
+
+    @MainActor
+    static func captureImage(content: SCShareableContent, screen: NSScreen, rect: CGRect) async throws -> CGImage {
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let display = content.displays.first(where: { $0.displayID == number.uint32Value }) else {
+            throw Failure.message("所选显示器已断开，请重新选择截图区域。")
+        }
+        let ownApps = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+        let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
+        let config = SCStreamConfiguration()
+        let scale = screen.backingScaleFactor
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
+        let quartzRect = CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
+        config.sourceRect = quartzRect.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+        config.width = max(1, Int(rect.width * scale))
+        config.height = max(1, Int(rect.height * scale))
+        config.showsCursor = false
+        config.scalesToFit = false
+        config.shouldBeOpaque = true
+        config.captureResolution = .best
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 }
