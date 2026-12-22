@@ -28,7 +28,7 @@ private struct AnnotationEditorView: View {
     @ObservedObject var model: AnnotationEditorModel
     private let accent = Color(red: 0.49, green: 0.35, blue: 0.94)
     private let ink = Color(red: 0.17, green: 0.16, blue: 0.23)
-    private let muted = Color(red: 0.58, green: 0.57, blue: 0.64)
+    private let muted = Color(red: 0.376, green: 0.388, blue: 0.455)
     private let colors: [NSColor] = [
         NSColor(srgbRed: 0.49, green: 0.35, blue: 0.94, alpha: 1),
         NSColor(srgbRed: 0.98, green: 0.32, blue: 0.38, alpha: 1),
@@ -65,7 +65,7 @@ private struct AnnotationEditorView: View {
         .foregroundStyle(ink)
         .tint(accent)
         .preferredColorScheme(.light)
-        .animation(.easeOut(duration: 0.2), value: model.toast)
+        .animation(Motion.easeOut(0.18), value: model.toast)
         .background(OCRSheetPresenter(session: model.ocrSession) { model.showToast($0) })
     }
     private var header: some View {
@@ -127,23 +127,25 @@ private struct AnnotationEditorView: View {
         .background(Color.white)
     }
     private var toolPalette: some View {
-        HStack(spacing: 4) {
-            ForEach(AnnotationTool.allCases) { tool in
-                ToolButton(tool: tool, isSelected: model.tool == tool && !model.regionRecognitionArmed, accent: accent) {
-                    model.tool = tool
-                    model.selectedID = nil
-                    model.regionRecognitionArmed = false
-                    model.ocrSelection = nil
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                ForEach(AnnotationTool.allCases) { tool in
+                    ToolButton(tool: tool, isSelected: model.tool == tool && !model.regionRecognitionArmed, accent: accent) {
+                        model.tool = tool
+                        model.selectedID = nil
+                        model.regionRecognitionArmed = false
+                        model.ocrSelection = nil
+                    }
+                    .keyboardShortcut(shortcut(for: tool), modifiers: [])
                 }
-                .keyboardShortcut(shortcut(for: tool), modifiers: [])
+                OCRRegionButton(isSelected: model.regionRecognitionArmed, accent: accent) {
+                    model.regionRecognitionArmed.toggle()
+                    model.selectedID = nil
+                    if !model.regionRecognitionArmed { model.ocrSelection = nil }
+                }
+                .keyboardShortcut("i", modifiers: [])
             }
-            OCRRegionButton(isSelected: model.regionRecognitionArmed, accent: accent) {
-                model.regionRecognitionArmed.toggle()
-                model.selectedID = nil
-                if !model.regionRecognitionArmed { model.ocrSelection = nil }
-            }
-            .keyboardShortcut("i", modifiers: [])
-            divider.padding(.horizontal, 7)
+            divider
             HStack(spacing: 7) {
                 ForEach(Array(colors.enumerated()), id: \.offset) { _, color in
                     Button { model.color = color } label: {
@@ -162,7 +164,7 @@ private struct AnnotationEditorView: View {
             ColorPicker("自定颜色", selection: Binding(get: { Color(nsColor: model.color) },
                                                 set: { model.color = NSColor($0) }), supportsOpacity: false)
                 .labelsHidden().frame(width: 27).help("自定颜色")
-            divider.padding(.horizontal, 7)
+            divider
             Menu {
                 let base = max(4, min(14, model.pixelSize.width / 200))
                 Button("细线") { model.lineWidth = base * 0.55 }
@@ -175,13 +177,13 @@ private struct AnnotationEditorView: View {
                 }.frame(width: 37, height: 34)
             }
             .menuStyle(.borderlessButton).fixedSize().help("线条粗细")
-            divider.padding(.horizontal, 5)
+            divider
             iconButton("trash", help: "清除全部标注，可撤销", action: model.clear)
                 .disabled(model.annotations.isEmpty)
         }
-        .padding(.horizontal, 11).padding(.vertical, 9)
-        .background(.white.opacity(0.97), in: RoundedRectangle(cornerRadius: 17))
-        .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(Color.black.opacity(0.065), lineWidth: 1))
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.white.opacity(0.97), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.black.opacity(0.08), lineWidth: 1))
         .shadow(color: Color(red: 0.20, green: 0.17, blue: 0.38).opacity(0.09), radius: 18, y: 7)
         .fixedSize(horizontal: true, vertical: false)
     }
@@ -249,18 +251,19 @@ private struct OCRRegionButton: View {
         Button(action: action) {
             VStack(spacing: 5) {
                 Image(systemName: "crop").font(.system(size: 16, weight: .medium)).frame(height: 18)
-                Text("框选").font(.system(size: 9, weight: isSelected ? .semibold : .medium))
+                Text("框选").font(.system(size: 10, weight: isSelected ? .semibold : .medium))
             }
-            .foregroundStyle(isSelected ? accent : Color(red: 0.42, green: 0.41, blue: 0.48))
-            .frame(width: 43, height: 44)
-            .background(isSelected ? accent.opacity(0.1) : hovered ? Color.black.opacity(0.035) : .clear,
-                        in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .foregroundStyle(isSelected ? accent : Color(red: 0.376, green: 0.388, blue: 0.455))
+            .frame(width: 44, height: 46)
+            .background(isSelected ? accent.opacity(0.1) : hovered ? Color.black.opacity(0.04) : .clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(isSelected ? accent.opacity(0.35) : .clear, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovered)
-        .animation(.easeOut(duration: 0.15), value: isSelected)
+        .animation(Motion.easeOut(0.12), value: hovered)
+        .animation(Motion.easeOut(0.15), value: isSelected)
         .help("拖动框选区域，松开后识别其中的文字 · I")
         .accessibilityLabel("框选识别")
     }
@@ -276,20 +279,36 @@ private struct ToolButton: View {
         Button(action: action) {
             VStack(spacing: 5) {
                 Image(systemName: tool.symbol).font(.system(size: 16, weight: .medium)).frame(height: 18)
-                Text(tool.name).font(.system(size: 9, weight: isSelected ? .semibold : .medium))
+                Text(tool.name).font(.system(size: 10, weight: isSelected ? .semibold : .medium))
             }
-            .foregroundStyle(isSelected ? accent : Color(red: 0.42, green: 0.41, blue: 0.48))
-            .frame(width: 43, height: 44)
-            .background(isSelected ? accent.opacity(0.1) : hovered ? Color.black.opacity(0.035) : .clear,
-                        in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .foregroundStyle(isSelected ? accent : Color(red: 0.376, green: 0.388, blue: 0.455))
+            .frame(width: 44, height: 46)
+            .background(isSelected ? accent.opacity(0.1) : hovered ? Color.black.opacity(0.04) : .clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(isSelected ? accent.opacity(0.35) : .clear, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
+        .focusable()
         .onHover { hovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovered)
-        .animation(.easeOut(duration: 0.15), value: isSelected)
-        .help(tool.hint)
+        .animation(Motion.easeOut(0.12), value: hovered)
+        .animation(Motion.easeOut(0.15), value: isSelected)
+        .help("\(tool.hint) · \(Self.shortcutHint(tool))")
         .accessibilityLabel(tool.name)
+    }
+
+    private static func shortcutHint(_ tool: AnnotationTool) -> String {
+        switch tool {
+        case .select: return "V"
+        case .arrow: return "A"
+        case .rectangle: return "R"
+        case .ellipse: return "O"
+        case .pen: return "P"
+        case .text: return "T"
+        case .number: return "N"
+        case .mosaic: return "M"
+        case .hand: return "H"
+        }
     }
 }
 

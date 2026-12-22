@@ -27,8 +27,8 @@ final class CaptureWindowLifecycle {
 
     func restoreAfterCapture(includingMainWindow: Bool = true) {
         if !includingMainWindow {
-            // CaptureService also restores windows, and reopen may have shown
-            // the dashboard since our snapshot. Hide its current state too.
+            // Reopen or another path may have shown the dashboard since the
+            // snapshot. Successful capture keeps the main window hidden.
             mainWindow?.orderOut(nil)
         }
         for window in hiddenForCapture where includingMainWindow || window !== mainWindow {

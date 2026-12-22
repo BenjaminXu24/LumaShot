@@ -128,7 +128,10 @@ struct SettingsContent: View {
                 Button("打开截图文件夹", action: model.revealHistory).font(.system(size: 11)).buttonStyle(.bordered)
             }.padding(.top, 3)
         }
-        .onAppear(perform: refreshKeyStored)
+        .onAppear {
+            refreshKeyStored()
+            model.refreshPermissions()
+        }
         .onDisappear { apiKeyDraft = "" }
     }
 

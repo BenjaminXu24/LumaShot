@@ -82,13 +82,19 @@ final class OCRTranslationSession: ObservableObject {
         showKeyPrompt = false
 
         let consentGranted = TranslationPreferences.load(from: defaults).onlineConsent
+        // Apple offline translation never reads the DeepSeek Keychain item.
+        // A Keychain error must not block that path.
         let keyPresent: Bool
-        do {
-            keyPresent = try secrets.hasAPIKey()
-        } catch {
-            translation = nil
-            phase = .failed("无法读取钥匙串。请重试。")
-            return
+        if engine == .apple {
+            keyPresent = false
+        } else {
+            do {
+                keyPresent = try secrets.hasAPIKey()
+            } catch {
+                translation = nil
+                phase = .failed("无法读取钥匙串。请重试。")
+                return
+            }
         }
 
         let decision = TranslationPlanner.plan(
