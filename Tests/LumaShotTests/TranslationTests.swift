@@ -435,6 +435,28 @@ final class TranslationTests: XCTestCase {
         XCTAssertEqual(message, TranslationPlanner.appleUnavailableMessage)
     }
 
+    func testAppleTranslationIgnoresKeychainReadFailure() async throws {
+        let defaults = try makeDefaults()
+        var prepared = false
+        let session = OCRTranslationSession(
+            secrets: ThrowingSecretStore(),
+            translator: DeepSeekTranslator(transport: ScriptedTransport()),
+            defaults: defaults,
+            apple: AppleTranslationPreparing { _, _, _ in
+                prepared = true
+                return .ready(AppleLanguagePair(sourceIdentifier: "zh-Hans", targetIdentifier: "en"))
+            }
+        )
+        session.requestTranslation(
+            text: sourceText, source: nil, target: .english, engine: .apple, appleOSAvailable: true
+        )
+        await session.finishCurrentWork()
+        XCTAssertTrue(prepared)
+        XCTAssertEqual(session.phase, .translating)
+        XCTAssertNotNil(session.appleRequest)
+        XCTAssertNil(session.translation)
+    }
+
     func testKeychainReadFailureDoesNotSend() async throws {
         let defaults = try makeDefaults()
         let transport = ScriptedTransport()

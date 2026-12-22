@@ -42,7 +42,7 @@ enum RecordingMode: String, CaseIterable, Identifiable, Equatable {
 
     var selectionPrompt: String {
         switch self {
-        case .region: return "拖动选择录屏区域  ·  Esc 取消"
+        case .region: return "拖动选择录屏区域  ·  Shift 正方形  ·  方向键微调  ·  Esc 取消"
         case .window: return "点击要录制的窗口  ·  Esc 取消"
         case .fullscreen: return "将录制鼠标所在的显示器"
         }

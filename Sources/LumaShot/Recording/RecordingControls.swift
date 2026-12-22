@@ -4,7 +4,8 @@ import SwiftUI
 enum RecordingChrome {
     static let accent = Color(red: 0.46, green: 0.36, blue: 0.91)
     static let ink = Color(red: 0.12, green: 0.14, blue: 0.22)
-    static let secondary = Color(red: 0.33, green: 0.35, blue: 0.43)
+    /// Matches Palette.muted so secondary labels stay ≥ 5.6:1 on white.
+    static let secondary = Color(red: 0.376, green: 0.388, blue: 0.455)
     static let hairline = Color(red: 0.86, green: 0.87, blue: 0.91)
     static let recordRed = Color(red: 0.86, green: 0.22, blue: 0.27)
     static let panelWidth: CGFloat = 428
@@ -14,12 +15,10 @@ enum RecordingChrome {
     static let corner: CGFloat = 14
     static let motion: Double = 0.16
 
-    static var reduceMotion: Bool {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    }
+    static var reduceMotion: Bool { Motion.reduce }
 
     static var animation: Animation? {
-        reduceMotion ? nil : .easeOut(duration: motion)
+        Motion.easeOut(motion)
     }
 }
 

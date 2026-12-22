@@ -13,6 +13,7 @@ final class RecordingCoordinator: ObservableObject {
     var onError: ((String) -> Void)?
     var onToast: ((String) -> Void)?
     var onChromeChange: (() -> Void)?
+    var onSessionEnded: (() -> Void)?
     var isCaptureBusy: () -> Bool = { false }
 
     private let recorder = ScreenRecorder()
@@ -20,7 +21,7 @@ final class RecordingCoordinator: ObservableObject {
     private var writer: MovieWriter?
     private var currentOutputURL: URL?
     private var overlay: SelectionOverlay?
-    private var hiddenWindows: [NSWindow] = []
+    private var frozenFrames: [CGDirectDisplayID: FrozenScreenFrame] = [:]
     private var target: RecordingTarget?
     private var timer: Timer?
     private var escapeMonitor: Any?
@@ -48,8 +49,14 @@ final class RecordingCoordinator: ObservableObject {
     }
 
     func begin(_ mode: RecordingMode) {
-        guard !isCaptureBusy() else { return }
-        guard let id = session.begin(mode: mode) else { return }
+        guard !isCaptureBusy() else {
+            onSessionEnded?()
+            return
+        }
+        guard let id = session.begin(mode: mode) else {
+            onSessionEnded?()
+            return
+        }
         publish()
         guard CaptureService.hasScreenPermission || CGRequestScreenCaptureAccess() else {
             session.fail(id: id, message: "请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」允许 LumaShot 录制屏幕。授权后请重新打开应用再录屏。")
@@ -57,9 +64,9 @@ final class RecordingCoordinator: ObservableObject {
             onError?(session.lastError ?? "缺少屏幕录制权限。")
             session.reset()
             publish()
+            onSessionEnded?()
             return
         }
-        hideAppWindows()
         onStatus?("准备\(mode.title)")
         Task { await prepare(mode: mode, id: id) }
     }
@@ -114,7 +121,9 @@ final class RecordingCoordinator: ObservableObject {
 
     private func prepare(mode: RecordingMode, id: UUID) async {
         do {
-            try await Task.sleep(for: .milliseconds(150))
+            // AppModel owns window hiding. Wait one compositor frame so those
+            // windows are gone before the freeze capture.
+            try await Task.sleep(for: .milliseconds(CaptureTiming.compositorSettleMilliseconds))
             guard session.sessionID == id else { return }
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard session.sessionID == id else { return }
@@ -127,6 +136,8 @@ final class RecordingCoordinator: ObservableObject {
                 showSetup(near: nil, screen: screen)
                 return
             }
+            frozenFrames = try await FrozenDisplayCapture.captureAll(content: content)
+            guard session.sessionID == id else { return }
             session.markSelecting(id: id)
             publish()
             let windows = ScreenRecorder.orderedWindows(content.windows)
@@ -134,6 +145,7 @@ final class RecordingCoordinator: ObservableObject {
                 let overlay = SelectionOverlay(
                     mode: mode == .window ? .window : .region,
                     windows: windows,
+                    frozen: frozenFrames,
                     prompt: mode.selectionPrompt,
                     minimumSize: 16
                 ) { selection in
@@ -143,6 +155,7 @@ final class RecordingCoordinator: ObservableObject {
                 overlay.show()
             }
             overlay = nil
+            frozenFrames.removeAll()
             guard session.sessionID == id else { return }
             guard let selection else {
                 await cancel()
@@ -274,7 +287,7 @@ final class RecordingCoordinator: ObservableObject {
                 currentOutputURL = nil
                 finishing = false
                 publish()
-                restoreAppWindows()
+                onSessionEnded?()
                 let screen = target?.screen ?? NSScreen.main ?? NSScreen.screens[0]
                 controls.showCompletion(fileName: finalURL.lastPathComponent, notice: pendingNotice, screen: screen)
                 onStatus?("录屏完成 · \(finalURL.lastPathComponent)")
@@ -286,6 +299,7 @@ final class RecordingCoordinator: ObservableObject {
                 session.cancel(id: id)
                 finishing = false
                 cleanupChrome()
+                onSessionEnded?()
                 publish()
             }
         } catch {
@@ -317,13 +331,14 @@ final class RecordingCoordinator: ObservableObject {
     private func cancel() async {
         guard let id = session.sessionID else {
             cleanupChrome()
-            restoreAppWindows()
+            onSessionEnded?()
             return
         }
         stopTimer()
         removeStopMonitors()
         overlay?.cancel()
         overlay = nil
+        frozenFrames.removeAll()
         await recorder.stop()
         writer?.cancel()
         writer = nil
@@ -331,7 +346,7 @@ final class RecordingCoordinator: ObservableObject {
         session.cancel(id: id)
         finishing = false
         cleanupChrome()
-        restoreAppWindows()
+        onSessionEnded?()
         onStatus?("已取消录屏")
         publish()
     }
@@ -342,6 +357,7 @@ final class RecordingCoordinator: ObservableObject {
         removeStopMonitors()
         overlay?.cancel()
         overlay = nil
+        frozenFrames.removeAll()
         await recorder.stop()
         writer?.cancel()
         writer = nil
@@ -349,7 +365,7 @@ final class RecordingCoordinator: ObservableObject {
         if let id { session.fail(id: id, message: message) }
         finishing = false
         cleanupChrome()
-        restoreAppWindows()
+        onSessionEnded?()
         publish()
         onError?(message)
         session.reset()
@@ -435,16 +451,6 @@ final class RecordingCoordinator: ObservableObject {
         localKeyMonitor = nil
         if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
         escapeMonitor = nil
-    }
-
-    private func hideAppWindows() {
-        hiddenWindows = NSApp.windows.filter { $0.isVisible && $0.level < .statusBar }
-        hiddenWindows.forEach { $0.orderOut(nil) }
-    }
-
-    private func restoreAppWindows() {
-        hiddenWindows.forEach { $0.orderFront(nil) }
-        hiddenWindows.removeAll()
     }
 
     private func cleanupChrome() {

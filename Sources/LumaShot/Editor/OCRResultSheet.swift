@@ -29,7 +29,7 @@ struct OCRResultSheet: View {
 
     private let accent = Color(red: 0.49, green: 0.35, blue: 0.94)
     private let ink = Color(red: 0.17, green: 0.16, blue: 0.23)
-    private let muted = Color(red: 0.58, green: 0.57, blue: 0.64)
+    private let muted = Color(red: 0.376, green: 0.388, blue: 0.455)
 
     private enum CopiedText: Equatable {
         case original, translation, both
@@ -402,7 +402,7 @@ private struct DeepSeekKeyPrompt: View {
 
     private let accent = Color(red: 0.49, green: 0.35, blue: 0.94)
     private let ink = Color(red: 0.17, green: 0.16, blue: 0.23)
-    private let muted = Color(red: 0.58, green: 0.57, blue: 0.64)
+    private let muted = Color(red: 0.376, green: 0.388, blue: 0.455)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

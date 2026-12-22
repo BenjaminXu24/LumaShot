@@ -108,6 +108,7 @@ final class AnnotationEditorModel: ObservableObject {
     let ocrSession = OCRSession()
     private var toastTask: Task<Void, Never>?
     private var ocrForwarding: AnyCancellable?
+    private var cachedPixelImage: CGImage?
     let onCopy: (NSImage) -> Void
     let onSave: (NSImage) -> Void
 
@@ -115,6 +116,7 @@ final class AnnotationEditorModel: ObservableObject {
         self.image = image
         self.onCopy = onCopy
         self.onSave = onSave
+        cachedPixelImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
         lineWidth = max(4, min(14, CGFloat(pixelImage?.width ?? 1600) / 200))
         // The editor view observes this model. Forward session updates on the next turn so
         // SwiftUI reads isPresented after it has changed.
@@ -122,7 +124,12 @@ final class AnnotationEditorModel: ObservableObject {
             DispatchQueue.main.async { self?.objectWillChange.send() }
         }
     }
-    var pixelImage: CGImage? { image.cgImage(forProposedRect: nil, context: nil, hints: nil) }
+    var pixelImage: CGImage? {
+        if cachedPixelImage == nil {
+            cachedPixelImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        }
+        return cachedPixelImage
+    }
     var pixelSize: CGSize {
         guard let cg = pixelImage else { return image.size }
         return CGSize(width: cg.width, height: cg.height)
@@ -217,6 +224,7 @@ final class AnnotationEditorModel: ObservableObject {
         panel.prompt = "打开图片"
         guard panel.runModal() == .OK, let url = panel.url, let newImage = NSImage(contentsOf: url) else { return }
         image = newImage
+        cachedPixelImage = newImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
         annotations = []
         draft = nil
         selectedID = nil
