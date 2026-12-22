@@ -77,10 +77,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         file.addItem(item("打开图片…", action: #selector(openImage), key: "o"))
         file.addItem(item("保存标注图片…", action: #selector(AnnotationCanvasView.saveDocument(_:)), key: "s", target: nil))
         file.addItem(.separator())
-        file.addItem(item("区域截图", action: #selector(region)))
-        file.addItem(item("窗口截图", action: #selector(captureWindow)))
-        file.addItem(item("全屏截图", action: #selector(fullscreen)))
-        file.addItem(item("滚动长截图", action: #selector(scroll)))
+        file.addItem(statusItem("区域截图", action: #selector(region), key: "1"))
+        file.addItem(statusItem("窗口截图", action: #selector(captureWindow), key: "2"))
+        file.addItem(statusItem("全屏截图", action: #selector(fullscreen), key: "3"))
+        file.addItem(statusItem("滚动长截图", action: #selector(scroll), key: "4"))
         file.addItem(.separator())
         file.addItem(item("关闭窗口", action: #selector(NSWindow.performClose(_:)), key: "w", target: nil))
         fileItem.submenu = file; main.addItem(fileItem)
@@ -113,16 +113,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return item
     }
 
+    private func statusItem(_ title: String, action: Selector, key: String) -> NSMenuItem {
+        let item = item(title, action: action, key: key)
+        item.keyEquivalentModifierMask = [.control, .shift]
+        return item
+    }
+
     private func installStatusItem() {
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         status.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "拾光截图")
         let menu = NSMenu()
         menu.addItem(item("拾光截图 · LumaShot", action: #selector(showMain)))
         menu.addItem(.separator())
-        menu.addItem(item("区域截图     ⌃⇧1", action: #selector(region)))
-        menu.addItem(item("窗口截图     ⌃⇧2", action: #selector(captureWindow)))
-        menu.addItem(item("全屏截图     ⌃⇧3", action: #selector(fullscreen)))
-        menu.addItem(item("滚动长截图  ⌃⇧4", action: #selector(scroll)))
+        menu.addItem(statusItem("区域截图", action: #selector(region), key: "1"))
+        menu.addItem(statusItem("窗口截图", action: #selector(captureWindow), key: "2"))
+        menu.addItem(statusItem("全屏截图", action: #selector(fullscreen), key: "3"))
+        menu.addItem(statusItem("滚动长截图", action: #selector(scroll), key: "4"))
         menu.addItem(.separator())
         menu.addItem(item("显示主窗口", action: #selector(showMain)))
         menu.addItem(item("偏好设置…", action: #selector(settings)))

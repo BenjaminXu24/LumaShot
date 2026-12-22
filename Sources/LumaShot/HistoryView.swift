@@ -56,7 +56,7 @@ struct CaptureThumbnail: View {
         }.frame(maxWidth: .infinity).background(.white, in: RoundedRectangle(cornerRadius: 11))
             .clipShape(RoundedRectangle(cornerRadius: 11))
             .overlay(RoundedRectangle(cornerRadius: 11).stroke(hovered ? Palette.accent.opacity(0.4) : Palette.border.opacity(0.8)))
-            .onHover { hovered = $0 }.animation(.easeOut(duration: 0.15), value: hovered)
+            .onHover { hovered = $0 }.animation(Motion.easeOut(0.15), value: hovered)
     }
 }
 

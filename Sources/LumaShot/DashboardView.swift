@@ -40,7 +40,7 @@ struct DashboardView: View {
         .tint(Palette.accent)
         .font(.system(size: 13))
         .preferredColorScheme(.light)
-        .animation(.easeInOut(duration: 0.2), value: model.toast)
+        .animation(Motion.easeOut(0.18), value: model.toast)
         .alert("操作提示", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("知道了", role: .cancel) { model.error = nil }
             Button("权限设置") { model.section = .settings; model.error = nil }
@@ -65,7 +65,7 @@ struct DashboardView: View {
             VStack(spacing: 7) {
                 ForEach(AppSection.allCases) { section in
                     Button {
-                        withAnimation(.easeInOut(duration: 0.18)) { model.section = section }
+                        withAnimation(Motion.easeOut(0.18)) { model.section = section }
                     } label: {
                         HStack(spacing: 11) {
                             Image(systemName: section.symbol).font(.system(size: 16, weight: .medium)).frame(width: 21)
@@ -258,9 +258,9 @@ struct CaptureCard: View {
                 .background(.white, in: RoundedRectangle(cornerRadius: 13))
                 .overlay(RoundedRectangle(cornerRadius: 13).stroke(hovered ? Palette.accent.opacity(0.55) : Palette.border.opacity(0.8)))
                 .shadow(color: Palette.accent.opacity(hovered ? 0.08 : 0), radius: 12, y: 4)
-                .offset(y: hovered ? -3 : 0)
+                .offset(y: hovered && !Motion.reduce ? -2 : 0)
         }.buttonStyle(.plain).disabled(disabled).onHover { hovered = $0 }
-            .animation(.easeOut(duration: 0.16), value: hovered)
+            .animation(Motion.easeOut(0.16), value: hovered)
     }
 }
 

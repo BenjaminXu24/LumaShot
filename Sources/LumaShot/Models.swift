@@ -50,10 +50,19 @@ enum AppSection: String, CaseIterable, Identifiable {
     }
 }
 
+enum Motion {
+    static var reduce: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    static func easeOut(_ duration: Double) -> Animation? {
+        reduce ? nil : .easeOut(duration: duration)
+    }
+}
+
 enum Palette {
     static let accent = Color(red: 0.46, green: 0.36, blue: 0.91)
     static let ink = Color(red: 0.12, green: 0.14, blue: 0.22)
-    static let muted = Color(red: 0.51, green: 0.53, blue: 0.61)
+    /// Secondary text. RGB 96/99/116 keeps ≥ 5.6:1 on the light background.
+    static let muted = Color(red: 0.376, green: 0.388, blue: 0.455)
     static let background = Color(red: 0.969, green: 0.973, blue: 0.985)
     static let border = Color(red: 0.90, green: 0.91, blue: 0.94)
 }

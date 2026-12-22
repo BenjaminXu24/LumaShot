@@ -20,7 +20,7 @@ final class CaptureService: ObservableObject {
     private var scrollDriver: ScrollCaptureDriver?
     private var selectionOverlay: SelectionOverlay?
     private var controls: ScrollCaptureControls?
-    private var hiddenWindows: [NSWindow] = []
+    private var frozenFrames: [CGDirectDisplayID: FrozenScreenFrame] = [:]
     private var scrollSelection: SelectionOverlay.Selection?
     private var scrollContent: SCShareableContent?
     private var scrollTargetPID: pid_t?
@@ -37,14 +37,13 @@ final class CaptureService: ObservableObject {
         isBusy = true
         let id = UUID()
         sessionID = id
-        hiddenWindows = NSApp.windows.filter { $0.isVisible && $0.level < .statusBar }
-        hiddenWindows.forEach { $0.orderOut(nil) }
         onStatus?(mode == .scroll ? "框选需要滚动截图的内容区域" : "正在准备截图…")
         operation = Task { [weak self] in
             guard let self else { return }
             do {
-                // Allow AppKit's window removal to reach WindowServer first.
-                try await Task.sleep(for: .milliseconds(150))
+                // AppModel owns window hiding. Wait one compositor frame so those
+                // windows are gone before the freeze capture.
+                try await Task.sleep(for: .milliseconds(CaptureTiming.compositorSettleMilliseconds))
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 guard self.sessionID == id, !Task.isCancelled else { return }
                 if mode == .fullscreen {
@@ -55,9 +54,11 @@ final class CaptureService: ObservableObject {
                     self.finish(image: image, mode: mode)
                     return
                 }
+                self.frozenFrames = try await self.captureFrozenDisplays(content: content)
+                guard self.sessionID == id, !Task.isCancelled else { return }
                 let windows = self.orderedWindows(content.windows)
                 let selection = await withCheckedContinuation { continuation in
-                    let overlay = SelectionOverlay(mode: mode, windows: windows) { selection in
+                    let overlay = SelectionOverlay(mode: mode, windows: windows, frozen: self.frozenFrames) { selection in
                         continuation.resume(returning: selection)
                     }
                     self.selectionOverlay = overlay
@@ -66,7 +67,11 @@ final class CaptureService: ObservableObject {
                 self.selectionOverlay = nil
                 guard self.sessionID == id, !Task.isCancelled else { return }
                 guard let selection else { self.cancel(); return }
-                try await Task.sleep(for: .milliseconds(100))
+                if mode == .region, let cropped = self.cropFrozen(selection) {
+                    self.finish(image: cropped, mode: mode)
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(CaptureTiming.overlayDismissMilliseconds))
                 if mode == .scroll {
                     try await self.beginScrolling(selection: selection, content: content, id: id)
                 } else {
@@ -300,7 +305,7 @@ final class CaptureService: ObservableObject {
             }
         }
         do {
-            try await Task.sleep(for: .milliseconds(120))
+            try await Task.sleep(for: .milliseconds(48))
             guard sessionID == id, !Task.isCancelled else { return nil }
             let image = try await captureImage(content: content, screen: selection.screen, rect: selection.rect)
             guard sessionID == id else { return nil }
@@ -375,13 +380,32 @@ final class CaptureService: ObservableObject {
         scrollContent = nil
         scrollTargetPID = nil
         stitcher = nil
+        frozenFrames.removeAll()
         if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
         escapeMonitor = nil
         localKeyMonitor = nil
-        hiddenWindows.forEach { $0.orderFront(nil) }
-        hiddenWindows.removeAll()
         isBusy = false
+    }
+
+    private func captureFrozenDisplays(content: SCShareableContent) async throws -> [CGDirectDisplayID: FrozenScreenFrame] {
+        var frames: [CGDirectDisplayID: FrozenScreenFrame] = [:]
+        for screen in NSScreen.screens {
+            guard let displayID = screen.displayID else { continue }
+            let image = try await captureImage(content: content, screen: screen, rect: screen.frame)
+            let scale = screen.backingScaleFactor
+            if let frame = FrozenScreenFrame(displayID: displayID, image: image, scale: scale, pointSize: screen.frame.size) {
+                frames[displayID] = frame
+            }
+        }
+        guard !frames.isEmpty else { throw CaptureFailure.message("无法冻结当前屏幕画面，请重试。") }
+        return frames
+    }
+
+    private func cropFrozen(_ selection: SelectionOverlay.Selection) -> CGImage? {
+        guard let displayID = selection.screen.displayID, let frame = frozenFrames[displayID] else { return nil }
+        let local = selection.rect.offsetBy(dx: -selection.screen.frame.minX, dy: -selection.screen.frame.minY)
+        return frame.crop(localRect: local)
     }
 }
 

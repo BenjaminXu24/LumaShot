@@ -34,7 +34,6 @@ final class AppModel: ObservableObject {
     private var hotkeys: GlobalHotKeyManager?
     private var toastTask: Task<Void, Never>?
     private var captureTask: Task<Void, Never>?
-    private var statusTimer: Timer?
     private let windowLifecycle = CaptureWindowLifecycle()
 
     func start() {
@@ -68,7 +67,7 @@ final class AppModel: ObservableObject {
         }
         hotkeys = GlobalHotKeyManager { [weak self] mode in self?.capture(mode) }
         shortcutIssues = hotkeys?.registerDefaults() ?? []
-        statusTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.refreshPermissions() }
         }
     }
@@ -80,8 +79,8 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.status = mode == .scroll ? "准备选择滚动区域" : "准备\(mode.title)"
             self.windowLifecycle.hideForCapture(editorWindows: self.editors.compactMap(\.window))
-            let delay = UInt64(max(0, self.captureDelay)) * 1_000_000_000 + 250_000_000
-            try? await Task.sleep(nanoseconds: delay)
+            let delay = CaptureTiming.preferenceDelayNanoseconds(self.captureDelay)
+            if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
             guard !Task.isCancelled else { self.captureInProgress = false; return }
             self.captureService.capture(mode)
         }
