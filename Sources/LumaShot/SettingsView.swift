@@ -96,8 +96,12 @@ struct SettingsContent: View {
                 .padding(.vertical, 3)
             }
             settingsGroup("系统权限", symbol: "hand.raised") {
-                settingRow("屏幕录制", subtitle: "用于区域、窗口、全屏和滚动截图") {
+                settingRow("屏幕录制", subtitle: "用于区域、窗口、全屏、滚动截图和录屏") {
                     permissionButton(granted: model.screenPermission, action: model.requestScreenPermission)
+                }
+                Divider().opacity(0.45)
+                settingRow("麦克风", subtitle: "仅在录屏时开启麦克风才会申请；拒绝后仍可录画面") {
+                    permissionButton(granted: model.microphonePermission, action: model.requestMicrophone)
                 }
                 Divider().opacity(0.45)
                 settingRow("辅助功能", subtitle: "用于自动滚动；未授权时也可以手动滚动拼接") {
@@ -112,6 +116,18 @@ struct SettingsContent: View {
                         HStack(spacing: 5) { KeyCap(text: "⌃"); KeyCap(text: "⇧"); KeyCap(text: mode.keyNumber) }
                     }.padding(.vertical, 5)
                 }
+                ForEach(RecordingMode.allCases) { mode in
+                    HStack {
+                        Label(mode.title, systemImage: mode.symbol).font(.system(size: 12))
+                        Spacer()
+                        HStack(spacing: 5) { KeyCap(text: "⌃"); KeyCap(text: "⇧"); KeyCap(text: mode.keyNumber) }
+                    }.padding(.vertical, 5)
+                }
+                HStack {
+                    Label("停止录屏", systemImage: "stop.circle").font(.system(size: 12))
+                    Spacer()
+                    HStack(spacing: 5) { KeyCap(text: "⌃"); KeyCap(text: "⇧"); KeyCap(text: "0") }
+                }.padding(.vertical, 5)
                 if !model.shortcutIssues.isEmpty {
                     Text(model.shortcutIssues.joined(separator: "\n")).font(.system(size: 11)).foregroundStyle(.orange)
                 }

@@ -11,8 +11,12 @@ final class AppModel: ObservableObject {
     @Published var status = "准备好捕捉灵感"
     @Published var screenPermission = false
     @Published var accessibilityPermission = false
+    @Published var microphonePermission = false
     @Published var search = ""
     @Published var captureInProgress = false
+    @Published var recordingIsActive = false
+    @Published var recordingIsLive = false
+    @Published var recordingElapsedText = "00:00"
     @Published var shortcutIssues: [String] = []
     @Published var autoCopy = UserDefaults.standard.bool(forKey: "autoCopy") {
         didSet { UserDefaults.standard.set(autoCopy, forKey: "autoCopy") }
@@ -27,6 +31,8 @@ final class AppModel: ObservableObject {
 
     let store = CaptureStore()
     let captureService = CaptureService()
+    let recording = RecordingCoordinator()
+    var onRecordingChromeChange: (() -> Void)?
     var mainWindow: NSWindow? {
         didSet { windowLifecycle.mainWindow = mainWindow }
     }
@@ -66,7 +72,29 @@ final class AppModel: ObservableObject {
             self?.refreshPermissions()
             self?.error = message
         }
-        hotkeys = GlobalHotKeyManager { [weak self] mode in self?.capture(mode) }
+        recording.isCaptureBusy = { [weak self] in
+            (self?.captureInProgress ?? false) || (self?.captureService.isBusy ?? false)
+        }
+        recording.onStatus = { [weak self] message in self?.status = message }
+        recording.onError = { [weak self] message in
+            self?.refreshPermissions()
+            self?.error = message
+        }
+        recording.onToast = { [weak self] message in self?.showToast(message) }
+        recording.onChromeChange = { [weak self] in
+            guard let self else { return }
+            self.recordingIsActive = self.recording.isActive
+            self.recordingIsLive = self.recording.isRecording
+            self.recordingElapsedText = self.recording.elapsedText
+            self.onRecordingChromeChange?()
+        }
+        hotkeys = GlobalHotKeyManager { [weak self] action in
+            switch action {
+            case .capture(let mode): self?.capture(mode)
+            case .record(let mode): self?.record(mode)
+            case .stopRecording: self?.recording.handleHotKeyStop()
+            }
+        }
         shortcutIssues = hotkeys?.registerDefaults() ?? []
         statusTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshPermissions() }
@@ -74,7 +102,7 @@ final class AppModel: ObservableObject {
     }
 
     func capture(_ mode: CaptureMode) {
-        guard !captureInProgress, !captureService.isBusy else { return }
+        guard !captureInProgress, !captureService.isBusy, !recordingIsActive else { return }
         captureInProgress = true
         captureTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -93,6 +121,19 @@ final class AppModel: ObservableObject {
         captureInProgress = false
         restoreCaptureWindows()
         showMainWindow()
+    }
+
+    func record(_ mode: RecordingMode) {
+        guard !captureInProgress, !captureService.isBusy, !recordingIsActive else { return }
+        recording.begin(mode)
+    }
+
+    func stopRecording() {
+        recording.handleHotKeyStop()
+    }
+
+    func finishRecordingBeforeQuit() async {
+        await recording.finishBeforeQuit()
     }
 
     private func restoreCaptureWindows(includingMainWindow: Bool = true) {
@@ -119,7 +160,7 @@ final class AppModel: ObservableObject {
     }
 
     func handleReopen(hasVisibleWindows: Bool) {
-        if windowLifecycle.handleReopen(captureInProgress: captureInProgress || captureService.isBusy,
+        if windowLifecycle.handleReopen(captureInProgress: captureInProgress || captureService.isBusy || recordingIsActive,
                                         hasVisibleWindows: hasVisibleWindows,
                                         editorWindows: editors.compactMap(\.window)) {
             NSApp.activate(ignoringOtherApps: true)
@@ -138,12 +179,23 @@ final class AppModel: ObservableObject {
     func refreshPermissions() {
         screenPermission = CaptureService.hasScreenPermission
         accessibilityPermission = AXIsProcessTrusted()
+        microphonePermission = MicrophoneAccess.authorization == .authorized
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
     func requestScreenPermission() {
         if !captureService.requestScreenPermission() { openPrivacy("Privacy_ScreenCapture") }
         refreshPermissions()
+    }
+
+    func requestMicrophone() {
+        Task { @MainActor in
+            let status = await MicrophoneAccess.requestIfNeeded()
+            microphonePermission = status == .authorized
+            if status != .authorized {
+                openPrivacy("Privacy_Microphone")
+            }
+        }
     }
 
     func requestAccessibility() {

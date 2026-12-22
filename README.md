@@ -25,6 +25,7 @@ To build on another Windows PC, follow the [Windows source build instructions](W
 ## Features
 
 - **Capture your way:** region, window, display, and scrolling screenshots.
+- **Record the screen:** region, window, and display recording to local H.264 MP4, with optional system audio and microphone.
 - **Always available:** global keyboard shortcuts and a menu bar entry.
 - **Long screenshots:** automatic downward scrolling or manual frame stitching, overlap matching, and common fixed-header/footer handling.
 - **Simple annotations:** arrows, rectangles, ellipses, pen, text, numbered markers, and mosaic; select and move annotations, change colors and line widths, undo/redo, zoom, and pan.

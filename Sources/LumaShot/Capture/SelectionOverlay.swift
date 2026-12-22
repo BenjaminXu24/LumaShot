@@ -12,11 +12,21 @@ final class SelectionOverlay {
     private var panels: [SelectionPanel] = []
     private let mode: CaptureMode
     private let windows: [SCWindow]
+    private let prompt: String?
+    private let minimumSize: CGFloat
     private var completion: ((Selection?) -> Void)?
 
-    init(mode: CaptureMode, windows: [SCWindow], completion: @escaping (Selection?) -> Void) {
+    init(
+        mode: CaptureMode,
+        windows: [SCWindow],
+        prompt: String? = nil,
+        minimumSize: CGFloat = 2,
+        completion: @escaping (Selection?) -> Void
+    ) {
         self.mode = mode
         self.windows = windows
+        self.prompt = prompt
+        self.minimumSize = minimumSize
         self.completion = completion
     }
 
@@ -32,8 +42,10 @@ final class SelectionOverlay {
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             panel.acceptsMouseMovedEvents = true
             panel.isReleasedWhenClosed = false
+            panel.sharingType = .none
             let view = SelectionView(frame: CGRect(origin: .zero, size: screen.frame.size),
-                                     screen: screen, mode: mode, windows: windows)
+                                     screen: screen, mode: mode, windows: windows,
+                                     prompt: prompt, minimumSize: minimumSize)
             view.onComplete = { [weak self] rect, window in
                 self?.finish(Selection(screen: screen, rect: rect, window: window))
             }
@@ -76,6 +88,8 @@ private final class SelectionView: NSView {
     let screen: NSScreen
     let mode: CaptureMode
     let candidates: [SCWindow]
+    let prompt: String?
+    let minimumSize: CGFloat
     var onComplete: ((CGRect, SCWindow?) -> Void)?
     var onCancel: (() -> Void)?
     private var start: CGPoint?
@@ -86,10 +100,12 @@ private final class SelectionView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override var isOpaque: Bool { false }
 
-    init(frame: CGRect, screen: NSScreen, mode: CaptureMode, windows: [SCWindow]) {
+    init(frame: CGRect, screen: NSScreen, mode: CaptureMode, windows: [SCWindow], prompt: String? = nil, minimumSize: CGFloat = 2) {
         self.screen = screen
         self.mode = mode
         candidates = windows
+        self.prompt = prompt
+        self.minimumSize = minimumSize
         super.init(frame: frame)
     }
 
@@ -142,7 +158,7 @@ private final class SelectionView: NSView {
         if mode == .window {
             guard let selectedWindow else { return }
             onComplete?(selection.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY), selectedWindow)
-        } else if selection.width >= (mode == .scroll ? 24 : 2) && selection.height >= (mode == .scroll ? 24 : 2) {
+        } else if selection.width >= (mode == .scroll ? 24 : minimumSize) && selection.height >= (mode == .scroll ? 24 : minimumSize) {
             onComplete?(selection.integral.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY), nil)
         } else {
             start = nil
@@ -180,12 +196,16 @@ private final class SelectionView: NSView {
                                       y: min(max(selection.maxY + 12, 16), bounds.height - 44)), width: 112)
         }
         let hint: String
-        switch mode {
-        case .window: hint = "点击窗口截图  ·  Esc 取消"
-        case .scroll: hint = "框选滚动内容区域  ·  尽量避开侧栏与固定工具栏  ·  Esc 取消"
-        default: hint = "拖动选择截图区域  ·  Esc 取消"
+        if let prompt {
+            hint = prompt
+        } else {
+            switch mode {
+            case .window: hint = "点击窗口截图  ·  Esc 取消"
+            case .scroll: hint = "框选滚动内容区域  ·  尽量避开侧栏与固定工具栏  ·  Esc 取消"
+            default: hint = "拖动选择截图区域  ·  Esc 取消"
+            }
         }
-        let width = min(bounds.width - 40, mode == .scroll ? 510.0 : 310.0)
+        let width = min(bounds.width - 40, (prompt != nil || mode == .scroll) ? 510.0 : 310.0)
         drawPill(hint, at: CGPoint(x: (bounds.width - width) / 2, y: bounds.height - 86), width: width)
     }
 

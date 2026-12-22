@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Native macOS region, window, and full-screen recording to H.264 MP4, with optional system audio and microphone, menu bar timer, and local save.
+
 ## [0.2.3](https://github.com/BenjaminXu24/LumaShot/releases/tag/v0.2.3) - 2026-10-27
 
 ### Fixed
