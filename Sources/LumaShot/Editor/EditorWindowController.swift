@@ -15,8 +15,7 @@ final class EditorWindowController: NSWindowController {
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
         window.minSize = CGSize(width: 1000, height: 720)
-        window.appearance = NSAppearance(named: .aqua)
-        window.backgroundColor = NSColor(srgbRed: 0.975, green: 0.975, blue: 0.99, alpha: 1)
+        window.backgroundColor = Palette.backgroundNSColor
         window.contentView = NSHostingView(rootView: AnnotationEditorView(model: editorModel))
         window.center()
         super.init(window: window)
@@ -26,9 +25,9 @@ final class EditorWindowController: NSWindowController {
 
 private struct AnnotationEditorView: View {
     @ObservedObject var model: AnnotationEditorModel
-    private let accent = Color(red: 0.49, green: 0.35, blue: 0.94)
-    private let ink = Color(red: 0.17, green: 0.16, blue: 0.23)
-    private let muted = Color(red: 0.376, green: 0.388, blue: 0.455)
+    private let accent = Palette.accent
+    private let ink = Palette.ink
+    private let muted = Palette.muted
     private let colors: [NSColor] = [
         NSColor(srgbRed: 0.49, green: 0.35, blue: 0.94, alpha: 1),
         NSColor(srgbRed: 0.98, green: 0.32, blue: 0.38, alpha: 1),
@@ -40,7 +39,7 @@ private struct AnnotationEditorView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Rectangle().fill(Color.black.opacity(0.06)).frame(height: 1)
+            Rectangle().fill(Palette.border.opacity(0.8)).frame(height: 1)
             ZStack(alignment: .top) {
                 EditorCanvas(model: model)
                 toolPalette.padding(.top, 20).padding(.horizontal, 20)
@@ -49,9 +48,9 @@ private struct AnnotationEditorView: View {
                         Spacer()
                         Label(toast, systemImage: "checkmark.circle.fill")
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Palette.onAccent)
                             .padding(.horizontal, 18).padding(.vertical, 12)
-                            .background(ink.opacity(0.92), in: Capsule())
+                            .background(Palette.toast, in: Capsule())
                             .shadow(color: .black.opacity(0.12), radius: 14, y: 5)
                             .padding(.bottom, 28)
                     }
@@ -61,10 +60,9 @@ private struct AnnotationEditorView: View {
             }
             footer
         }
-        .background(Color.white)
+        .background(Palette.surface)
         .foregroundStyle(ink)
         .tint(accent)
-        .preferredColorScheme(.light)
         .animation(Motion.easeOut(0.18), value: model.toast)
         .background(OCRSheetPresenter(session: model.ocrSession) { model.showToast($0) })
     }
@@ -83,7 +81,7 @@ private struct AnnotationEditorView: View {
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .foregroundStyle(muted)
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(Color.black.opacity(0.035), in: Capsule())
+                .background(Palette.ink.opacity(0.06), in: Capsule())
                 .padding(.leading, 6)
             Spacer(minLength: 12)
             iconButton("folder", help: "打开图片 · ⌘O", action: model.openImage)
@@ -98,9 +96,10 @@ private struct AnnotationEditorView: View {
                 Label("识别文字", systemImage: "text.viewfinder")
                     .font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 12).frame(height: 34)
-                    .background(Color.black.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+                    .background(Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
             }
             .buttonStyle(.plain)
+            .focusVisible(cornerRadius: 9)
             .keyboardShortcut("r", modifiers: [.command, .shift])
             .help("识别整张图片中的文字，仅在本机完成 · ⇧⌘R")
             .accessibilityLabel("识别文字")
@@ -108,23 +107,25 @@ private struct AnnotationEditorView: View {
                 Label("复制", systemImage: "square.on.square")
                     .font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 15).frame(height: 34)
-                    .background(Color.black.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+                    .background(Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
             }
             .buttonStyle(.plain).keyboardShortcut("c", modifiers: .command).help("复制到剪贴板 · ⌘C")
+            .focusVisible(cornerRadius: 9)
             Button(action: model.saveImage) {
                 HStack(spacing: 7) {
                     Image(systemName: "arrow.down.to.line")
                     Text("保存图片")
                 }
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.onAccent)
                 .padding(.horizontal, 16).frame(height: 34)
                 .background(accent, in: RoundedRectangle(cornerRadius: 9))
             }
             .buttonStyle(.plain).keyboardShortcut("s", modifiers: .command).help("保存到本地 · ⌘S")
+            .focusVisible(cornerRadius: 9)
         }
         .padding(.leading, 84).padding(.trailing, 22)
         .frame(height: 76)
-        .background(Color.white)
+        .background(Palette.surface)
     }
     private var toolPalette: some View {
         HStack(spacing: 8) {
@@ -152,10 +153,10 @@ private struct AnnotationEditorView: View {
                         Circle().fill(Color(nsColor: color)).frame(width: 18, height: 18)
                             .overlay {
                                 if model.color.isEqual(color) {
-                                    Circle().strokeBorder(Color.white, lineWidth: 2).padding(3)
+                                    Circle().strokeBorder(Palette.surface, lineWidth: 2).padding(3)
                                 }
                             }
-                            .overlay(Circle().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
+                            .overlay(Circle().strokeBorder(Palette.border, lineWidth: 1))
                             .padding(2)
                     }
                     .buttonStyle(.plain).help("选择标注颜色")
@@ -182,8 +183,8 @@ private struct AnnotationEditorView: View {
                 .disabled(model.annotations.isEmpty)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.white.opacity(0.97), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.black.opacity(0.08), lineWidth: 1))
+        .background(Palette.elevated.opacity(0.97), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.border, lineWidth: 1))
         .shadow(color: Color(red: 0.20, green: 0.17, blue: 0.38).opacity(0.09), radius: 18, y: 7)
         .fixedSize(horizontal: true, vertical: false)
     }
@@ -215,11 +216,11 @@ private struct AnnotationEditorView: View {
             Button("") { model.zoom = 1 }.keyboardShortcut("1", modifiers: .command).hidden().frame(width: 0)
         }
         .padding(.horizontal, 22).frame(height: 45)
-        .background(Color.white)
-        .overlay(alignment: .top) { Rectangle().fill(Color.black.opacity(0.06)).frame(height: 1) }
+        .background(Palette.surface)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.border.opacity(0.8)).frame(height: 1) }
     }
     private var divider: some View {
-        Rectangle().fill(Color.black.opacity(0.08)).frame(width: 1, height: 21)
+        Rectangle().fill(Palette.border).frame(width: 1, height: 21)
     }
     private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -253,14 +254,15 @@ private struct OCRRegionButton: View {
                 Image(systemName: "crop").font(.system(size: 16, weight: .medium)).frame(height: 18)
                 Text("框选").font(.system(size: 10, weight: isSelected ? .semibold : .medium))
             }
-            .foregroundStyle(isSelected ? accent : Color(red: 0.376, green: 0.388, blue: 0.455))
+            .foregroundStyle(isSelected ? Palette.accentText : Palette.muted)
             .frame(width: 44, height: 46)
-            .background(isSelected ? accent.opacity(0.1) : hovered ? Color.black.opacity(0.04) : .clear,
+            .background(isSelected ? accent.opacity(0.1) : hovered ? Palette.ink.opacity(0.06) : .clear,
                         in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(isSelected ? accent.opacity(0.35) : .clear, lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
+        .focusVisible(cornerRadius: 8)
         .onHover { hovered = $0 }
         .animation(Motion.easeOut(0.12), value: hovered)
         .animation(Motion.easeOut(0.15), value: isSelected)
@@ -281,15 +283,15 @@ private struct ToolButton: View {
                 Image(systemName: tool.symbol).font(.system(size: 16, weight: .medium)).frame(height: 18)
                 Text(tool.name).font(.system(size: 10, weight: isSelected ? .semibold : .medium))
             }
-            .foregroundStyle(isSelected ? accent : Color(red: 0.376, green: 0.388, blue: 0.455))
+            .foregroundStyle(isSelected ? Palette.accentText : Palette.muted)
             .frame(width: 44, height: 46)
-            .background(isSelected ? accent.opacity(0.1) : hovered ? Color.black.opacity(0.04) : .clear,
+            .background(isSelected ? accent.opacity(0.1) : hovered ? Palette.ink.opacity(0.06) : .clear,
                         in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(isSelected ? accent.opacity(0.35) : .clear, lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
-        .focusable()
+        .focusVisible(cornerRadius: 8)
         .onHover { hovered = $0 }
         .animation(Motion.easeOut(0.12), value: hovered)
         .animation(Motion.easeOut(0.15), value: isSelected)
@@ -316,7 +318,7 @@ private struct EditorIconButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(Color(red: 0.40, green: 0.39, blue: 0.47).opacity(enabled ? 1 : 0.27))
-            .background(configuration.isPressed ? Color.black.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .foregroundStyle(Palette.muted.opacity(enabled ? 1 : 0.45))
+            .background(configuration.isPressed ? Palette.ink.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 7))
     }
 }

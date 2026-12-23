@@ -59,6 +59,10 @@ final class AnnotationCanvasView: NSView, NSUserInterfaceValidations {
         wantsLayer = true
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard let attachedWindow = window else { return }
@@ -103,10 +107,13 @@ final class AnnotationCanvasView: NSView, NSUserInterfaceValidations {
     }
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        NSColor(srgbRed: 0.951, green: 0.951, blue: 0.969, alpha: 1).setFill()
+        Palette.canvasNSColor.setFill()
         dirtyRect.fill()
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let dotSpacing: CGFloat = 20
-        context.setFillColor(NSColor(srgbRed: 0.81, green: 0.81, blue: 0.86, alpha: 0.55).cgColor)
+        context.setFillColor((isDark
+            ? NSColor(srgbRed: 0.28, green: 0.30, blue: 0.36, alpha: 0.7)
+            : NSColor(srgbRed: 0.81, green: 0.81, blue: 0.86, alpha: 0.55)).cgColor)
         let startX = floor(dirtyRect.minX / dotSpacing) * dotSpacing
         let startY = floor(dirtyRect.minY / dotSpacing) * dotSpacing
         var y = startY
@@ -122,7 +129,7 @@ final class AnnotationCanvasView: NSView, NSUserInterfaceValidations {
         context.saveGState()
         context.setShadow(offset: CGSize(width: 0, height: 5), blur: 20,
                           color: NSColor.black.withAlphaComponent(0.12).cgColor)
-        context.setFillColor(NSColor.white.cgColor)
+        context.setFillColor(Palette.surfaceNSColor.cgColor)
         context.fill(imageRect)
         context.restoreGState()
         model.image.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1,
@@ -134,7 +141,7 @@ final class AnnotationCanvasView: NSView, NSUserInterfaceValidations {
         AnnotationRenderer.draw(model.annotations, in: context, source: source)
         if let draft = model.draft { AnnotationRenderer.draw(draft, in: context, source: source) }
         context.restoreGState()
-        context.setStrokeColor(NSColor.black.withAlphaComponent(0.08).cgColor)
+        context.setStrokeColor((isDark ? NSColor.white.withAlphaComponent(0.12) : NSColor.black.withAlphaComponent(0.08)).cgColor)
         context.setLineWidth(1)
         context.stroke(imageRect.insetBy(dx: -0.5, dy: -0.5))
         if let id = model.selectedID, let annotation = model.annotations.first(where: { $0.id == id }) {
@@ -146,7 +153,7 @@ final class AnnotationCanvasView: NSView, NSUserInterfaceValidations {
             context.setLineDash(phase: 0, lengths: [])
             for point in [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
                           CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY)] {
-                context.setFillColor(NSColor.white.cgColor)
+                context.setFillColor(Palette.surfaceNSColor.cgColor)
                 context.fillEllipse(in: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6))
                 context.strokeEllipse(in: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6))
             }

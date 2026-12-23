@@ -28,6 +28,12 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(captureDelay, forKey: "captureDelay") }
     }
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @Published var appearancePreference = AppearanceStore.load() {
+        didSet {
+            AppearanceStore.save(appearancePreference)
+            AppearanceStore.apply(appearancePreference)
+        }
+    }
 
     let store = CaptureStore()
     let captureService = CaptureService()
@@ -43,6 +49,7 @@ final class AppModel: ObservableObject {
     private let windowLifecycle = CaptureWindowLifecycle()
 
     func start() {
+        AppearanceStore.apply(appearancePreference)
         refreshPermissions()
         captureService.onCapture = { [weak self] image, mode in
             guard let self else { return }

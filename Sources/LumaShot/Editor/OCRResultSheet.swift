@@ -27,9 +27,9 @@ struct OCRResultSheet: View {
     @State private var copiedKind: CopiedText?
     @State private var clearedThisAppearance = false
 
-    private let accent = Color(red: 0.49, green: 0.35, blue: 0.94)
-    private let ink = Color(red: 0.17, green: 0.16, blue: 0.23)
-    private let muted = Color(red: 0.376, green: 0.388, blue: 0.455)
+    private let accent = Palette.accent
+    private let ink = Palette.ink
+    private let muted = Palette.muted
 
     private enum CopiedText: Equatable {
         case original, translation, both
@@ -56,8 +56,7 @@ struct OCRResultSheet: View {
         .padding(22)
         .frame(width: showsTranslationPane ? 880 : 600, height: showsTranslationPane ? 590 : 530)
         .foregroundStyle(ink)
-        .background(Color.white)
-        .preferredColorScheme(.light)
+        .background(Palette.surface)
         .modifier(AppleTranslationAttachment(
             request: $translationSession.appleRequest,
             onSuccess: { translationSession.completeApple($0) },
@@ -192,7 +191,7 @@ struct OCRResultSheet: View {
                 Button(action: startTranslation) {
                     Text(translationSession.phase == .translating ? "翻译中" : "翻译")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Palette.onAccent)
                         .padding(.horizontal, 14)
                         .frame(height: 32)
                         .background(accent.opacity(translationSession.phase == .translating ? 0.35 : 1), in: RoundedRectangle(cornerRadius: 9))
@@ -234,8 +233,8 @@ struct OCRResultSheet: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color.black.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.black.opacity(0.06)))
+            .background(Palette.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.border))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .frame(minWidth: 280)
@@ -275,8 +274,8 @@ struct OCRResultSheet: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color.black.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.black.opacity(0.06)))
+            .background(Palette.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.border))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .frame(minWidth: 280)
@@ -294,8 +293,8 @@ struct OCRResultSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
             }
-            .background(Color.black.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.black.opacity(0.06)))
+            .background(Palette.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.border))
         } else {
             Text("没有识别到文字")
                 .font(.system(size: 14))
@@ -322,14 +321,15 @@ struct OCRResultSheet: View {
             .font(.system(size: 12, weight: .semibold))
             .padding(.horizontal, 14)
             .frame(height: 34)
-            .background(Color.black.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+            .background(Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
+            .focusVisible(cornerRadius: 9)
     }
 
     private func copyButton(_ title: String, kind: CopiedText, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(copiedKind == kind ? "已复制" : title)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Palette.onAccent)
                 .padding(.horizontal, 14)
                 .frame(height: 34)
                 .background(accent.opacity(enabled ? 1 : 0.35), in: RoundedRectangle(cornerRadius: 9))
@@ -400,9 +400,9 @@ private struct DeepSeekKeyPrompt: View {
     @State private var draft = ""
     @State private var message: String?
 
-    private let accent = Color(red: 0.49, green: 0.35, blue: 0.94)
-    private let ink = Color(red: 0.17, green: 0.16, blue: 0.23)
-    private let muted = Color(red: 0.376, green: 0.388, blue: 0.455)
+    private let accent = Palette.accent
+    private let ink = Palette.ink
+    private let muted = Palette.muted
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -425,11 +425,11 @@ private struct DeepSeekKeyPrompt: View {
                     .font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 14)
                     .frame(height: 34)
-                    .background(Color.black.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+                    .background(Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
                 Button(action: save) {
                     Text("保存并翻译")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Palette.onAccent)
                         .padding(.horizontal, 14)
                         .frame(height: 34)
                         .background(accent, in: RoundedRectangle(cornerRadius: 9))
@@ -440,8 +440,7 @@ private struct DeepSeekKeyPrompt: View {
         .padding(22)
         .frame(width: 440)
         .foregroundStyle(ink)
-        .background(Color.white)
-        .preferredColorScheme(.light)
+        .background(Palette.surface)
         .onDisappear { draft = "" }
     }
 

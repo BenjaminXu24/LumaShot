@@ -11,14 +11,14 @@ struct CaptureThumbnail: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { if let image = store.image(for: item) { model.openEditor(image) } } label: {
                 ZStack {
-                    Color(red: 0.94, green: 0.94, blue: 0.97)
+                    Palette.canvas
                     if let image = store.thumbnail(for: item) {
                         Image(nsImage: image).resizable().scaledToFit().padding(10)
                     }
                     if hovered {
                         Color.black.opacity(0.12)
                         Label("继续标注", systemImage: "pencil.tip").font(.system(size: 11, weight: .medium))
-                            .padding(.horizontal, 12).padding(.vertical, 8).background(.white, in: Capsule())
+                            .padding(.horizontal, 12).padding(.vertical, 8).background(Palette.surface, in: Capsule())
                     }
                 }.frame(height: 135).clipped()
             }.buttonStyle(.plain)
@@ -29,7 +29,7 @@ struct CaptureThumbnail: View {
                     Button(action: onRecognize) {
                         Image(systemName: "text.viewfinder")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Palette.accent)
+                            .foregroundStyle(Palette.accentText)
                             .frame(width: 22, height: 16)
                             .contentShape(Rectangle())
                     }
@@ -53,7 +53,7 @@ struct CaptureThumbnail: View {
                     Text("\(item.pixelWidth) × \(item.pixelHeight)")
                 }.font(.system(size: 9)).foregroundStyle(Palette.muted)
             }.padding(12)
-        }.frame(maxWidth: .infinity).background(.white, in: RoundedRectangle(cornerRadius: 11))
+        }.frame(maxWidth: .infinity).background(Palette.surface, in: RoundedRectangle(cornerRadius: 11))
             .clipShape(RoundedRectangle(cornerRadius: 11))
             .overlay(RoundedRectangle(cornerRadius: 11).stroke(hovered ? Palette.accent.opacity(0.4) : Palette.border.opacity(0.8)))
             .onHover { hovered = $0 }.animation(Motion.easeOut(0.15), value: hovered)
@@ -77,7 +77,7 @@ struct HistoryView: View {
                 HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
                     TextField("搜索截图类型或文件名", text: $model.search).textFieldStyle(.plain)
-                }.padding(10).frame(maxWidth: 290).background(.white, in: RoundedRectangle(cornerRadius: 8))
+                }.padding(10).frame(maxWidth: 290).background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.border))
                 Spacer()
                 Button(action: model.revealHistory) { Image(systemName: "folder").help("在访达中打开") }.buttonStyle(.plain)
@@ -97,7 +97,7 @@ struct HistoryView: View {
                         .font(.system(size: 11)).foregroundStyle(Palette.muted)
                     if store.items.isEmpty { Button("开始截图") { model.capture(.region) }.buttonStyle(.borderedProminent).padding(.top, 5) }
                 }.frame(maxWidth: .infinity).frame(height: 360)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16))
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 15)], spacing: 16) {
                     ForEach(filtered) { item in
@@ -126,7 +126,7 @@ struct HistoryView: View {
     private func filterButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.system(size: 11, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Palette.accent : Palette.muted)
+                .foregroundStyle(selected ? Palette.accentText : Palette.muted)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(selected ? Palette.accent.opacity(0.08) : .clear, in: Capsule())
         }.buttonStyle(.plain)
