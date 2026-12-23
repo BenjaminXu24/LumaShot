@@ -146,10 +146,18 @@ final class AppModel: ObservableObject {
     func openEditor(_ image: NSImage) {
         editors.removeAll { $0.window?.isVisible == false && $0.window?.isMiniaturized == false }
         let controller = EditorWindowController(image: image, onCopy: { [weak self] image in
-            if ExportService.copy(image) { self?.showToast("已复制到剪贴板，随处粘贴吧") }
-            else { self?.error = "复制失败，请重试。" }
+            if ExportService.copy(image) {
+                self?.showToast("已复制到剪贴板，随处粘贴吧")
+                return true
+            }
+            self?.error = "复制失败，请重试。"
+            return false
         }, onSave: { [weak self] image in
-            if let url = ExportService.save(image) { self?.showToast("已保存到 \(url.lastPathComponent)") }
+            if let url = ExportService.save(image) {
+                self?.showToast("已保存到 \(url.lastPathComponent)")
+                return true
+            }
+            return false
         })
         editors.append(controller)
         controller.showWindow(nil)

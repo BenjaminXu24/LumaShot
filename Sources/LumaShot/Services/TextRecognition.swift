@@ -62,12 +62,15 @@ enum TextRecognition {
         return sorted.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    static func transcript(observations: [VNRecognizedTextObservation]) -> String {
-        let lines = observations.compactMap { observation -> RecognizedLine? in
+    static func lines(observations: [VNRecognizedTextObservation]) -> [RecognizedLine] {
+        observations.compactMap { observation -> RecognizedLine? in
             guard let text = observation.topCandidates(1).first?.string, !text.isEmpty else { return nil }
             return RecognizedLine(text: text, boundingBox: observation.boundingBox)
         }
-        return transcript(lines)
+    }
+
+    static func transcript(observations: [VNRecognizedTextObservation]) -> String {
+        transcript(lines(observations: observations))
     }
 
     static func scopeDescription(kind: String, image: CGImage, region: CGRect?) -> String {
@@ -155,6 +158,72 @@ struct VisionTextRecognizer: TextRecognizing {
                     try handler.perform([request])
                     let observations: [VNRecognizedTextObservation] = request.results ?? []
                     continuation.resume(returning: TextRecognition.transcript(observations: observations))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+}
+
+protocol TextLineRecognizing {
+    func recognizeLines(_ image: CGImage) async throws -> [TextRecognition.RecognizedLine]
+}
+
+/// Vision request that keeps normalized bounding boxes. Screenshot translation uses a
+/// wider language list than plain OCR so Japanese, Korean, and European text stay readable.
+struct VisionLineRecognizer: TextLineRecognizing {
+    var languages: [String]
+    var usesLanguageCorrection: Bool
+    var automaticallyDetectsLanguage: Bool
+
+    static let screenshotPreferredLanguages = [
+        "zh-Hans", "zh-Hant", "en-US", "ja-JP", "ko-KR",
+        "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR", "ru-RU"
+    ]
+
+    static func screenshot() -> VisionLineRecognizer {
+        let supported = (try? VNRecognizeTextRequest.supportedRecognitionLanguages(
+            for: .accurate,
+            revision: VNRecognizeTextRequest.currentRevision
+        )) ?? []
+        return VisionLineRecognizer(
+            languages: preferredScreenshotLanguages(supported: supported),
+            usesLanguageCorrection: true,
+            automaticallyDetectsLanguage: true
+        )
+    }
+
+    static func preferredScreenshotLanguages(supported: [String]) -> [String] {
+        if supported.isEmpty { return screenshotPreferredLanguages }
+        var chosen: [String] = []
+        for identifier in screenshotPreferredLanguages {
+            if let match = supported.first(where: { $0.caseInsensitiveCompare(identifier) == .orderedSame }) {
+                chosen.append(match)
+            } else if let prefix = supported.first(where: {
+                $0.lowercased().hasPrefix(String(identifier.prefix(2)).lowercased())
+            }), !chosen.contains(prefix) {
+                chosen.append(prefix)
+            }
+        }
+        if chosen.isEmpty { return TextRecognition.preferredLanguages(supported: supported) }
+        return chosen
+    }
+
+    func recognizeLines(_ image: CGImage) async throws -> [TextRecognition.RecognizedLine] {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.revision = VNRecognizeTextRequest.currentRevision
+                request.usesLanguageCorrection = usesLanguageCorrection
+                request.automaticallyDetectsLanguage = automaticallyDetectsLanguage
+                request.recognitionLanguages = languages
+                let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
+                do {
+                    try handler.perform([request])
+                    let observations: [VNRecognizedTextObservation] = request.results ?? []
+                    continuation.resume(returning: TextRecognition.lines(observations: observations))
                 } catch {
                     continuation.resume(throwing: error)
                 }

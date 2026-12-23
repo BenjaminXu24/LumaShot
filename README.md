@@ -33,6 +33,7 @@ To build on another Windows PC, follow the [Windows source build instructions](W
 - **Local history:** the latest 100 original screenshots, searchable by capture type or filename, with lightweight thumbnails.
 - **Preferences:** capture delay, sound, automatic clipboard copy, login launch, and permission guidance.
 - **Translate OCR text on Mac:** DeepSeek online by default, or Apple Translation on macOS 15 and later. Chinese, English, and Filipino. The API key stays in the Keychain. Command-T translates the recognized text. Images are not uploaded.
+- **Translate a screenshot in place:** the editor toolbar and Edit menu run on-device OCR, leave Chinese unchanged, and overlay Simplified Chinese on other text. The editor stays open so you can switch between the translated image and the original.
 
 Built with SwiftUI, AppKit, ScreenCaptureKit, and Carbon. No third-party runtime dependencies and no LumaShot account. Images are not uploaded. Online translation is opt-in: it runs only after you tap Translate and choose DeepSeek, and it sends the recognized text only. The interface is currently in **Simplified Chinese**.
 
@@ -83,7 +84,10 @@ For scrolling captures, select the scrolling content and avoid stationary sideba
 | Select, arrow, rectangle, ellipse | V / A / R / O |
 | Pen, text, number, mosaic, hand | P / T / N / M / H |
 | Translate recognized text | Command + T |
+| Translate screenshot in place | Editor toolbar / Edit menu |
 | Delete selected annotation | Delete |
+
+A successful **Command + C** or Copy closes the editor. A failed copy keeps the editor open and shows an error. A successful **Command + S** or Save closes the editor. Cancelling the save panel, or a failed save, leaves the editor open. Recognize and screenshot translation keep the editor open so the result stays on screen.
 
 Hold **Shift** for constrained arrows, squares, or circles. **Option + drag** pans the canvas. Mosaic changes the exported bitmap pixels. Save defaults to Downloads and lets you choose another location.
 

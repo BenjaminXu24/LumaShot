@@ -114,7 +114,7 @@ final class AnnotationTests: XCTestCase {
     }
     @MainActor func testAnnotationHistoryPreservesUndoRedoAndInvalidatesRedoAfterNewEdit() async {
         let image = sourceImage { _ in }
-        let model = AnnotationEditorModel(image: image, onCopy: { _ in }, onSave: { _ in })
+        let model = AnnotationEditorModel(image: image, onCopy: { _ in true }, onSave: { _ in true })
         let rectangle = EditorAnnotation(tool: .rectangle, points: [.zero, CGPoint(x: 20, y: 20)], color: blue, lineWidth: 4)
         model.commit(rectangle)
         XCTAssertEqual(model.annotations.count, 1)

@@ -108,7 +108,7 @@ final class StitcherTests: XCTestCase {
         let expected = try XCTUnwrap(source.cropping(to: CGRect(x: 0, y: 0, width: source.width, height: 1_190)))
         assertPixelsEqual(output, expected)
         let editor = AnnotationEditorModel(image: NSImage(cgImage: output, size: NSSize(width: output.width, height: output.height)),
-                                           onCopy: { _ in }, onSave: { _ in })
+                                           onCopy: { _ in true }, onSave: { _ in true })
         XCTAssertEqual(editor.pixelSize, CGSize(width: 664, height: 1_190))
         let rendered = try XCTUnwrap(editor.renderedImage())
         assertPixelsEqual(try XCTUnwrap(ImageEncoding.bitmap(from: rendered)?.cgImage), expected)

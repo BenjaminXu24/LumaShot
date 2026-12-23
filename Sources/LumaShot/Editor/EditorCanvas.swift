@@ -118,14 +118,14 @@ final class AnnotationCanvasView: NSView, NSUserInterfaceValidations {
             }
             y += dotSpacing
         }
-        guard imageRect.width > 0, let source = model.pixelImage else { return }
+        guard imageRect.width > 0, let source = model.displayPixelImage else { return }
         context.saveGState()
         context.setShadow(offset: CGSize(width: 0, height: 5), blur: 20,
                           color: NSColor.black.withAlphaComponent(0.12).cgColor)
         context.setFillColor(NSColor.white.cgColor)
         context.fill(imageRect)
         context.restoreGState()
-        model.image.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1,
+        model.displayImage.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1,
                          respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
         context.saveGState()
         context.clip(to: imageRect)
@@ -307,6 +307,10 @@ final class AnnotationCanvasView: NSView, NSUserInterfaceValidations {
     }
     @objc func copy(_ sender: Any?) { model.copyImage() }
     @objc func saveDocument(_ sender: Any?) { model.saveImage() }
+    @objc func translateScreenshot(_ sender: Any?) { model.translateScreenshot() }
+    @objc func toggleTranslationView(_ sender: Any?) {
+        if model.showingTranslated { model.showOriginalView() } else { model.showTranslatedView() }
+    }
     @objc func undo(_ sender: Any?) { model.undo() }
     @objc func redo(_ sender: Any?) { model.redo() }
     @objc func delete(_ sender: Any?) { model.deleteSelection() }

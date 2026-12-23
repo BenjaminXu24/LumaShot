@@ -41,19 +41,54 @@ enum AppleTranslationBridge {
         #endif
         return .unavailable
     }
+
+    /// Screenshot overlay translation always targets Simplified Chinese and may start from any non-Chinese source.
+    static func prepare(text: String, sourceIdentifier: String?, targetIdentifier: String) async -> AppleTranslationPrep {
+        #if canImport(Translation)
+        if #available(macOS 15, *) {
+            return await AppleTranslationSupport.prepare(
+                text: text,
+                sourceIdentifier: sourceIdentifier,
+                targetIdentifier: targetIdentifier
+            )
+        }
+        #endif
+        return .unavailable
+    }
 }
 
 #if canImport(Translation)
 @available(macOS 15, *)
 enum AppleTranslationSupport {
     static func prepare(text: String, source: TranslationLanguage?, target: TranslationLanguage) async -> AppleTranslationPrep {
+        await prepare(
+            text: text,
+            sourceIdentifiers: source?.appleIdentifierCandidates,
+            targetIdentifiers: target.appleIdentifierCandidates
+        )
+    }
+
+    static func prepare(text: String, sourceIdentifier: String?, targetIdentifier: String) async -> AppleTranslationPrep {
+        await prepare(
+            text: text,
+            sourceIdentifiers: sourceIdentifier.map { [$0] },
+            targetIdentifiers: [targetIdentifier, "zh-Hans", "zh-CN"]
+        )
+    }
+
+    private static func prepare(
+        text: String,
+        sourceIdentifiers: [String]?,
+        targetIdentifiers: [String]
+    ) async -> AppleTranslationPrep {
         let availability = LanguageAvailability()
         var fallback: AppleLanguagePair?
         var detectionFailed = false
-        for targetID in target.appleIdentifierCandidates {
+        var seenTargets = Set<String>()
+        for targetID in targetIdentifiers where seenTargets.insert(targetID).inserted {
             let targetLanguage = Locale.Language(identifier: targetID)
-            if let source {
-                for sourceID in source.appleIdentifierCandidates {
+            if let sourceIdentifiers {
+                for sourceID in sourceIdentifiers {
                     let status = await availability.status(
                         from: Locale.Language(identifier: sourceID),
                         to: targetLanguage
@@ -76,7 +111,7 @@ enum AppleTranslationSupport {
             }
         }
         if let fallback { return .ready(fallback) }
-        if source == nil, detectionFailed { return .sourceUnclear }
+        if sourceIdentifiers == nil, detectionFailed { return .sourceUnclear }
         return .unsupported
     }
 
@@ -162,6 +197,45 @@ private struct AppleTranslationHost<Content: View>: View {
     }
 }
 #endif
+
+enum AppleOfflineAvailability {
+    static func englishToSimplifiedChineseInstalled() async -> Bool {
+        #if canImport(Translation)
+        if #available(macOS 15, *) {
+            let status = await LanguageAvailability().status(
+                from: Locale.Language(identifier: "en"),
+                to: Locale.Language(identifier: "zh-Hans")
+            )
+            return status == .installed
+        }
+        #endif
+        return false
+    }
+}
+
+enum AppleOfflineTranslator {
+    /// Headless helper used by preview evidence. The editor itself still drives Apple
+    /// translation through the existing SwiftUI `translationTask` host.
+    static func translate(text: String, sourceIdentifier: String?, targetIdentifier: String) async throws -> String {
+        #if canImport(Translation)
+        if #available(macOS 26, *) {
+            let source = Locale.Language(identifier: sourceIdentifier ?? "en")
+            let target = Locale.Language(identifier: targetIdentifier)
+            let session = TranslationSession(installedSource: source, target: target)
+            let response = try await session.translate(text)
+            let translated = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !translated.isEmpty else { throw AppleOfflineTranslationError.empty }
+            return translated
+        }
+        #endif
+        throw AppleOfflineTranslationError.unavailable
+    }
+}
+
+enum AppleOfflineTranslationError: Error {
+    case unavailable
+    case empty
+}
 
 struct AppleTranslationAttachment: ViewModifier {
     @Binding var request: AppleTranslationRequest?

@@ -106,30 +106,63 @@ final class AnnotationEditorModel: ObservableObject {
     @Published private(set) var undoStack: [[EditorAnnotation]] = []
     @Published private(set) var redoStack: [[EditorAnnotation]] = []
     let ocrSession = OCRSession()
+    let screenshotTranslation = ScreenshotTranslationSession()
+    @Published var showingTranslated = false
+    @Published private(set) var translatedImage: NSImage?
     private var toastTask: Task<Void, Never>?
     private var ocrForwarding: AnyCancellable?
+    private var translationForwarding: AnyCancellable?
     private var cachedPixelImage: CGImage?
-    let onCopy: (NSImage) -> Void
-    let onSave: (NSImage) -> Void
+    private var cachedTranslatedPixelImage: CGImage?
+    let onCopy: (NSImage) -> Bool
+    let onSave: (NSImage) -> Bool
+    var onCloseEditor: (() -> Void)?
+    private(set) var lastSessionAction: EditorSessionAction?
 
-    init(image: NSImage, onCopy: @escaping (NSImage) -> Void, onSave: @escaping (NSImage) -> Void) {
+    init(image: NSImage, onCopy: @escaping (NSImage) -> Bool, onSave: @escaping (NSImage) -> Bool) {
         self.image = image
         self.onCopy = onCopy
         self.onSave = onSave
-        cachedPixelImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        cachedPixelImage = ImageEncoding.cgImage(from: image) ?? image.cgImage(forProposedRect: nil, context: nil, hints: nil)
         lineWidth = max(4, min(14, CGFloat(pixelImage?.width ?? 1600) / 200))
         // The editor view observes this model. Forward session updates on the next turn so
         // SwiftUI reads isPresented after it has changed.
         ocrForwarding = ocrSession.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.objectWillChange.send() }
         }
+        translationForwarding = screenshotTranslation.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.objectWillChange.send() }
+        }
+        screenshotTranslation.onCompleted = { [weak self] cgImage in
+            self?.applyTranslatedImage(cgImage)
+        }
+        screenshotTranslation.onMessage = { [weak self] message in
+            self?.showToast(message)
+        }
     }
     var pixelImage: CGImage? {
         if cachedPixelImage == nil {
-            cachedPixelImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            cachedPixelImage = ImageEncoding.cgImage(from: image) ?? image.cgImage(forProposedRect: nil, context: nil, hints: nil)
         }
         return cachedPixelImage
     }
+    var translatedPixelImage: CGImage? {
+        if cachedTranslatedPixelImage == nil, let translatedImage {
+            cachedTranslatedPixelImage = ImageEncoding.cgImage(from: translatedImage)
+                ?? translatedImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        }
+        return cachedTranslatedPixelImage
+    }
+    /// Image currently shown on the canvas and used for copy/save/export.
+    var displayImage: NSImage {
+        if showingTranslated, let translatedImage { return translatedImage }
+        return image
+    }
+    var displayPixelImage: CGImage? {
+        if showingTranslated, let translated = translatedPixelImage { return translated }
+        return pixelImage
+    }
+    var canToggleTranslation: Bool { translatedImage != nil }
     var pixelSize: CGSize {
         guard let cg = pixelImage else { return image.size }
         return CGSize(width: cg.width, height: cg.height)
@@ -175,27 +208,75 @@ final class AnnotationEditorModel: ObservableObject {
         selectedID = nil
     }
     func renderedImage() -> NSImage? {
-        AnnotationRenderer.render(image: image, annotations: annotations)
+        AnnotationRenderer.render(image: displayImage, annotations: annotations)
+    }
+    /// Pure selection used by copy, save, and tests: translated overlay or original, plus annotations.
+    func exportBaseImage() -> NSImage {
+        displayImage
+    }
+    func translateScreenshot() {
+        guard let cgImage = pixelImage else { showToast("图片暂时无法翻译"); return }
+        applyRetention(.translateScreenshot)
+        screenshotTranslation.start(image: cgImage)
+    }
+    func cancelScreenshotTranslation() {
+        screenshotTranslation.cancel()
+    }
+    func showTranslatedView() {
+        guard translatedImage != nil else { return }
+        showingTranslated = true
+    }
+    func showOriginalView() {
+        showingTranslated = false
+    }
+    func applyTranslatedImage(_ cgImage: CGImage) {
+        translatedImage = NSImage(cgImage: cgImage, size: image.size)
+        cachedTranslatedPixelImage = cgImage
+        showingTranslated = true
+        showToast("已在图上覆盖译文，可切换原图对比")
     }
     func copyImage() {
-        guard let rendered = renderedImage() else { showToast("图片暂时无法导出"); return }
-        onCopy(rendered)
-        showToast("已复制到剪贴板")
+        guard let rendered = renderedImage() else {
+            applyRetention(.copy(.failed))
+            showToast("图片暂时无法导出")
+            return
+        }
+        let outcome = EditorWindowRetention.copyOutcome(exported: true, pasteboardWrote: onCopy(rendered))
+        applyRetention(.copy(outcome))
+        if outcome == .succeeded {
+            showToast("已复制到剪贴板")
+        } else {
+            showToast("复制失败，请重试。")
+        }
     }
     func saveImage() {
-        guard let rendered = renderedImage() else { showToast("图片暂时无法导出"); return }
-        onSave(rendered)
+        guard let rendered = renderedImage() else {
+            applyRetention(.save(.failed))
+            showToast("图片暂时无法导出")
+            return
+        }
+        // Save panels report cancel and write failure as a missing URL. Both keep the editor open.
+        let saved = onSave(rendered)
+        applyRetention(.save(saved ? .succeeded : .cancelled))
+    }
+    func applyRetention(_ action: EditorSessionAction) {
+        lastSessionAction = action
+        if EditorWindowRetention.shouldDismiss(after: action) {
+            onCloseEditor?()
+        }
     }
     /// Recognizes the whole current image. Rendered pixels are used when annotations exist,
     /// so mosaic redaction is honored. Coordinates stay in source pixels.
     func recognizeCurrentImage() {
         guard let cgImage = imageForRecognition() else { showToast("图片暂时无法识别"); return }
         ocrSelection = nil
+        applyRetention(.recognizeText)
         ocrSession.recognize(image: cgImage, region: nil, kind: "整张图片")
     }
     /// `rect` is top-left image pixels, the same space as annotations (Retina-aware).
     func recognizeSelection(_ rect: CGRect) {
         guard let cgImage = imageForRecognition() else { showToast("图片暂时无法识别"); return }
+        applyRetention(.recognizeText)
         ocrSession.recognize(image: cgImage, region: rect, kind: "选区")
     }
     private func imageForRecognition() -> CGImage? {
@@ -224,7 +305,7 @@ final class AnnotationEditorModel: ObservableObject {
         panel.prompt = "打开图片"
         guard panel.runModal() == .OK, let url = panel.url, let newImage = NSImage(contentsOf: url) else { return }
         image = newImage
-        cachedPixelImage = newImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        cachedPixelImage = ImageEncoding.cgImage(from: newImage) ?? newImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
         annotations = []
         draft = nil
         selectedID = nil
@@ -235,6 +316,10 @@ final class AnnotationEditorModel: ObservableObject {
         regionRecognitionArmed = false
         ocrSelection = nil
         ocrSession.dismiss()
+        screenshotTranslation.reset()
+        translatedImage = nil
+        cachedTranslatedPixelImage = nil
+        showingTranslated = false
     }
 }
 
