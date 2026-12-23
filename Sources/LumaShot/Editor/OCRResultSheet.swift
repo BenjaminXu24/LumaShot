@@ -394,7 +394,7 @@ struct OCRResultSheet: View {
     }
 }
 
-private struct DeepSeekKeyPrompt: View {
+struct DeepSeekKeyPrompt: View {
     var onSaved: () -> Void
     var onCancel: () -> Void
     @State private var draft = ""

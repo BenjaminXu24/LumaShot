@@ -118,7 +118,7 @@ final class TextRecognitionTests: XCTestCase {
         }
         let image = NSImage(cgImage: source, size: NSSize(width: 20, height: 15))
         let recognizer = RecordingRecognizer("只显示文字")
-        let model = AnnotationEditorModel(image: image, onCopy: { _ in }, onSave: { _ in })
+        let model = AnnotationEditorModel(image: image, onCopy: { _ in true }, onSave: { _ in true })
         model.ocrSession.recognizer = recognizer
         XCTAssertEqual(model.pixelSize, CGSize(width: 40, height: 30))
 

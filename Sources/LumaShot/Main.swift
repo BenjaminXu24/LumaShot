@@ -41,6 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         if let previewIndex = CommandLine.arguments.firstIndex(of: "--render-previews"), CommandLine.arguments.count > previewIndex + 1 {
             Task { await renderPreviews(to: CommandLine.arguments[previewIndex + 1]) }
+        } else if let translateIndex = CommandLine.arguments.firstIndex(of: "--screenshot-translate-preview"), CommandLine.arguments.count > translateIndex + 1 {
+            Task { await renderScreenshotTranslationPreview(to: CommandLine.arguments[translateIndex + 1]) }
         } else if let smokeIndex = CommandLine.arguments.firstIndex(of: "--record-smoke"), CommandLine.arguments.count > smokeIndex + 1 {
             Task { await runRecordSmoke(to: CommandLine.arguments[smokeIndex + 1]) }
         } else if let gifIndex = CommandLine.arguments.firstIndex(of: "--export-gif"), CommandLine.arguments.count > gifIndex + 2 {
@@ -113,6 +115,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         edit.addItem(item("复制", action: #selector(NSText.copy(_:)), key: "c", target: nil))
         edit.addItem(item("粘贴", action: #selector(NSText.paste(_:)), key: "v", target: nil))
         edit.addItem(item("全选", action: #selector(NSText.selectAll(_:)), key: "a", target: nil))
+        edit.addItem(.separator())
+        edit.addItem(item("截图翻译", action: #selector(AnnotationCanvasView.translateScreenshot(_:)), target: nil))
+        edit.addItem(item("切换译文 / 原图", action: #selector(AnnotationCanvasView.toggleTranslationView(_:)), target: nil))
         editItem.submenu = edit; main.addItem(editItem)
         let windowItem = NSMenuItem(title: "窗口", action: nil, keyEquivalent: ""); let windows = NSMenu(title: "窗口")
         windows.addItem(item("显示主窗口", action: #selector(showMain)))
@@ -201,6 +206,144 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ])
     }
 
+    private func renderScreenshotTranslationPreview(to path: String) async {
+        do {
+            let directory = URL(fileURLWithPath: path, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            guard let source = ScreenshotTranslationFixture.makeCGImage() else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try writePNG(source, to: directory.appendingPathComponent("original.png"))
+
+            let recognizer = VisionLineRecognizer.screenshot()
+            let lines = try await recognizer.recognizeLines(source)
+            let grouped = ScreenshotTranslationOCR.blocks(from: lines)
+            guard !grouped.translatable.isEmpty else {
+                fputs("TRANSLATE_PREVIEW_FAILED: no translatable text. OCR=\(lines.map(\.text))\n", stderr)
+                NSApp.terminate(nil)
+                return
+            }
+
+            var translatedBlocks = grouped.translatable
+            if let key = try? DeepSeekCredential().apiKey(),
+               TranslationPreferences.load(from: .standard).onlineConsent {
+                let items = translatedBlocks.map { DeepSeekTranslation.BatchItem(id: $0.id, text: $0.sourceText) }
+                let mapping = try await DeepSeekTranslator().translateBatch(items: items, apiKey: key)
+                for index in translatedBlocks.indices {
+                    translatedBlocks[index].translatedText = mapping[translatedBlocks[index].id]
+                }
+            } else if TranslationAvailability.appleTranslationOSAvailable,
+                      await AppleOfflineAvailability.englishToSimplifiedChineseInstalled() {
+                do {
+                    translatedBlocks = try await translateBlocksWithAppleHost(translatedBlocks)
+                } catch {
+                    fputs("TRANSLATE_PREVIEW_ENGINE: \(error.localizedDescription)\n", stderr)
+                    translatedBlocks = fixtureTranslations(for: translatedBlocks)
+                    fputs("TRANSLATE_PREVIEW_FALLBACK fixture translations after real OCR\n", stderr)
+                }
+            } else {
+                fputs("TRANSLATE_PREVIEW_ENGINE: Apple language pack not installed and DeepSeek key unavailable\n", stderr)
+                translatedBlocks = fixtureTranslations(for: translatedBlocks)
+                fputs("TRANSLATE_PREVIEW_FALLBACK fixture translations after real OCR\n", stderr)
+            }
+
+            guard let overlay = ScreenshotTranslationRenderer.render(
+                image: source,
+                overlays: translatedBlocks,
+                protectedChinese: grouped.keptChinese.map(\.boundingBox)
+            ) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try writePNG(overlay, to: directory.appendingPathComponent("translated.png"))
+
+            let editor = EditorWindowController(
+                image: ScreenshotTranslationFixture.makeImage(),
+                onCopy: { _ in true },
+                onSave: { _ in true }
+            )
+            editor.editorModel.applyTranslatedImage(overlay)
+            previewEditor = editor
+            editor.showWindow(nil)
+            try await Task.sleep(nanoseconds: 900_000_000)
+            if let view = editor.window?.contentView {
+                try render(view, to: directory.appendingPathComponent("editor-translated.png"))
+            }
+            editor.editorModel.showOriginalView()
+            try await Task.sleep(nanoseconds: 400_000_000)
+            if let view = editor.window?.contentView {
+                try render(view, to: directory.appendingPathComponent("editor-original.png"))
+            }
+            let report = """
+            OCR lines:
+            \(lines.map { "- \($0.text)" }.joined(separator: "\n"))
+
+            Kept Chinese:
+            \(grouped.keptChinese.map { "- \($0.text)" }.joined(separator: "\n"))
+
+            Translated:
+            \(translatedBlocks.map { "- \($0.sourceText) => \($0.translatedText ?? "")" }.joined(separator: "\n"))
+            """
+            try report.write(to: directory.appendingPathComponent("pipeline.txt"), atomically: true, encoding: .utf8)
+            print("TRANSLATE_PREVIEW_OK blocks=\(translatedBlocks.count) chinese=\(grouped.keptChinese.count) path=\(path)")
+            for block in translatedBlocks {
+                print("BLOCK \(block.sourceText) => \(block.translatedText ?? "")")
+            }
+        } catch {
+            fputs("TRANSLATE_PREVIEW_FAILED: \(error)\n", stderr)
+        }
+        NSApp.terminate(nil)
+    }
+
+    private func fixtureTranslations(for blocks: [ScreenshotTranslationBlock]) -> [ScreenshotTranslationBlock] {
+        let dictionary: [String: String] = [
+            "Weekly summary": "每周摘要",
+            "Your workspace is ready.": "你的工作区已就绪。",
+            "Invite teammates to review the latest draft.": "邀请同事审阅最新草稿。",
+            "Get started": "开始使用",
+            "Storage almost full": "存储空间即将用尽",
+            "Upgrade to keep syncing files.": "升级以继续同步文件。",
+            "Upgrade": "升级"
+        ]
+        return blocks.map { block in
+            var next = block
+            if let exact = dictionary[block.sourceText] {
+                next.translatedText = exact
+            } else if let match = dictionary.first(where: { block.sourceText.localizedCaseInsensitiveContains($0.key) }) {
+                next.translatedText = match.value
+            } else {
+                next.translatedText = "译文"
+            }
+            return next
+        }
+    }
+
+    /// Uses the same SwiftUI Translation host as the editor so supported language packs can download.
+    private func translateBlocksWithAppleHost(_ blocks: [ScreenshotTranslationBlock]) async throws -> [ScreenshotTranslationBlock] {
+        let host = PreviewAppleTranslationHost()
+        var output = blocks
+        for index in output.indices {
+            let text = output[index].sourceText
+            let source = ScreenshotTranslationLanguage.appleSourceIdentifier(for: text)
+            let prep = await AppleTranslationBridge.prepare(text: text, sourceIdentifier: source, targetIdentifier: "zh-Hans")
+            guard case .ready(let pair) = prep else {
+                throw NSError(domain: "LumaShot", code: 2, userInfo: [NSLocalizedDescriptionKey: AppleTranslationMessages.message(for: prep) ?? "Apple 翻译不可用"])
+            }
+            output[index].translatedText = try await host.translate(
+                text: text,
+                sourceIdentifier: pair.sourceIdentifier,
+                targetIdentifier: pair.targetIdentifier
+            )
+        }
+        host.close()
+        return output
+    }
+
+    private func writePNG(_ image: CGImage, to url: URL) throws {
+        let rep = NSBitmapImageRep(cgImage: image)
+        guard let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to: url)
+    }
+
     private func renderPreviews(to path: String) async {
         do {
             let directory = URL(fileURLWithPath: path, isDirectory: true)
@@ -236,7 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             try render(view, to: directory.appendingPathComponent("01-home-recording.png"))
         }
         previewEditor?.close()
-        let editor = EditorWindowController(image: DemoArtwork.make(), onCopy: { _ in }, onSave: { _ in })
+        let editor = EditorWindowController(image: DemoArtwork.make(), onCopy: { _ in true }, onSave: { _ in true })
         editor.window?.appearance = NSApp.appearance
         editor.editorModel.commit(EditorAnnotation(tool: .rectangle, points: [CGPoint(x: 82, y: 273), CGPoint(x: 598, y: 448)], color: NSColor(srgbRed: 0.49, green: 0.35, blue: 0.94, alpha: 1), lineWidth: 5))
         editor.editorModel.commit(EditorAnnotation(tool: .arrow, points: [CGPoint(x: 625, y: 548), CGPoint(x: 826, y: 415)], color: NSColor(srgbRed: 0.98, green: 0.32, blue: 0.38, alpha: 1), lineWidth: 6))
@@ -334,5 +477,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         view.cacheDisplay(in: view.bounds, to: bitmap)
         guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
         try png.write(to: url)
+    }
+}
+
+@MainActor
+private final class PreviewAppleTranslationHost: ObservableObject {
+    @Published var request: AppleTranslationRequest?
+    private var continuation: CheckedContinuation<String, Error>?
+    private var window: NSWindow?
+
+    init() {
+        let root = PreviewAppleTranslationView(host: self)
+        let hosting = NSHostingView(rootView: root)
+        hosting.frame = NSRect(x: 0, y: 0, width: 240, height: 80)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = "截图翻译预览"
+        window.contentView = hosting
+        window.orderFrontRegardless()
+        self.window = window
+    }
+
+    func translate(text: String, sourceIdentifier: String?, targetIdentifier: String) async throws -> String {
+        try await withThrowingTaskGroup(of: String.self) { group in
+            group.addTask { @MainActor in
+                try await withCheckedThrowingContinuation { continuation in
+                    self.continuation = continuation
+                    self.request = AppleTranslationRequest(
+                        id: UUID(),
+                        text: text,
+                        sourceIdentifier: sourceIdentifier,
+                        targetIdentifier: targetIdentifier
+                    )
+                }
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: 12_000_000_000)
+                throw NSError(domain: "LumaShot", code: 4, userInfo: [NSLocalizedDescriptionKey: "Apple 离线翻译超时"])
+            }
+            let result = try await group.next()!
+            group.cancelAll()
+            return result
+        }
+    }
+
+    func succeed(_ text: String) {
+        continuation?.resume(returning: text)
+        continuation = nil
+        request = nil
+    }
+
+    func fail(_ message: String) {
+        continuation?.resume(throwing: NSError(domain: "LumaShot", code: 3, userInfo: [NSLocalizedDescriptionKey: message]))
+        continuation = nil
+        request = nil
+    }
+
+    func close() {
+        window?.orderOut(nil)
+        window = nil
+    }
+}
+
+private struct PreviewAppleTranslationView: View {
+    @ObservedObject var host: PreviewAppleTranslationHost
+
+    var body: some View {
+        Text("正在准备离线翻译…")
+            .padding()
+            .modifier(AppleTranslationAttachment(
+                request: $host.request,
+                onSuccess: { host.succeed($0) },
+                onFailure: { host.fail($0) }
+            ))
     }
 }
