@@ -6,6 +6,8 @@
 
 - Screenshot translation in the editor: on-device OCR, keep Chinese, overlay Simplified Chinese on non-Chinese text, and toggle between the translated image and the original.
 - The screenshot editor closes after a successful copy or save. OCR and screenshot translation keep the editor open.
+- Full light and dark appearance, with Follow System / Light / Dark in Settings. The default follows the system and the choice is persisted.
+- Native GIF export from a finished recording, using AVAssetImageGenerator and ImageIO. Default 12 fps and a 960 px longest side, with progress, cancel, and Finder/copy actions.
 - Native macOS region, window, and full-screen recording to H.264 MP4, with optional system audio and microphone, menu bar timer, and local save. Region and window recording reuse the frozen selection overlay.
 
 ### Changed

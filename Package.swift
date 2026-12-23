@@ -39,7 +39,8 @@ let package = Package(
                 .linkedFramework("AppKit"), .linkedFramework("SwiftUI"),
                 .linkedFramework("ScreenCaptureKit"), .linkedFramework("Carbon"),
                 .linkedFramework("Vision"), .linkedFramework("AVFoundation"),
-                .linkedFramework("CoreMedia"), .linkedFramework("NaturalLanguage")
+                .linkedFramework("CoreMedia"), .linkedFramework("NaturalLanguage"),
+                .linkedFramework("ImageIO"), .linkedFramework("UniformTypeIdentifiers")
             ] + weakTranslationLink
         ),
         .testTarget(

@@ -27,8 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.title = "拾光截图 · LumaShot"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.appearance = NSAppearance(named: .aqua)
-        window.backgroundColor = NSColor(red: 0.969, green: 0.973, blue: 0.985, alpha: 1)
+        AppearanceStore.apply(model.appearancePreference)
+        window.backgroundColor = Palette.backgroundNSColor
         window.minSize = NSSize(width: 1060, height: 760)
         window.contentView = hosting
         window.isReleasedWhenClosed = false
@@ -45,6 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Task { await renderScreenshotTranslationPreview(to: CommandLine.arguments[translateIndex + 1]) }
         } else if let smokeIndex = CommandLine.arguments.firstIndex(of: "--record-smoke"), CommandLine.arguments.count > smokeIndex + 1 {
             Task { await runRecordSmoke(to: CommandLine.arguments[smokeIndex + 1]) }
+        } else if let gifIndex = CommandLine.arguments.firstIndex(of: "--export-gif"), CommandLine.arguments.count > gifIndex + 2 {
+            Task { await runGIFExport(from: CommandLine.arguments[gifIndex + 1], to: CommandLine.arguments[gifIndex + 2]) }
         } else {
             installStatusItem()
             model.onRecordingChromeChange = { [weak self] in self?.refreshStatusItem() }
@@ -100,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         file.addItem(item("窗口录屏", action: #selector(windowRecord)))
         file.addItem(item("全屏录屏", action: #selector(fullscreenRecord)))
         file.addItem(item("停止录屏", action: #selector(stopRecord)))
+        file.addItem(item("导出上次录屏为 GIF", action: #selector(exportLastGIF)))
         file.addItem(.separator())
         file.addItem(item("关闭窗口", action: #selector(NSWindow.performClose(_:)), key: "w", target: nil))
         fileItem.submenu = file; main.addItem(fileItem)
@@ -130,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func item(_ title: String, action: Selector, key: String = "", target: AnyObject? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         // First-responder edit/window actions need nil; app actions are implemented here.
-        let appActions: [Selector] = [#selector(about), #selector(settings), #selector(openImage), #selector(region), #selector(captureWindow), #selector(fullscreen), #selector(scroll), #selector(regionRecord), #selector(windowRecord), #selector(fullscreenRecord), #selector(stopRecord), #selector(showMain), #selector(demo)]
+        let appActions: [Selector] = [#selector(about), #selector(settings), #selector(openImage), #selector(region), #selector(captureWindow), #selector(fullscreen), #selector(scroll), #selector(regionRecord), #selector(windowRecord), #selector(fullscreenRecord), #selector(stopRecord), #selector(exportLastGIF), #selector(showMain), #selector(demo)]
         item.target = target ?? (appActions.contains(action) ? self : nil)
         return item
     }
@@ -156,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(item("窗口录屏     ⌃⇧6", action: #selector(windowRecord)))
         menu.addItem(item("全屏录屏     ⌃⇧7", action: #selector(fullscreenRecord)))
         menu.addItem(item("停止录屏     ⌃⇧0", action: #selector(stopRecord)))
+        menu.addItem(item("导出上次录屏为 GIF", action: #selector(exportLastGIF)))
         menu.addItem(.separator())
         menu.addItem(item("显示主窗口", action: #selector(showMain)))
         menu.addItem(item("偏好设置…", action: #selector(settings)))
@@ -190,6 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func windowRecord() { model.record(.window) }
     @objc private func fullscreenRecord() { model.record(.fullscreen) }
     @objc private func stopRecord() { model.stopRecording() }
+    @objc private func exportLastGIF() { model.recording.exportLastRecordingAsGIF() }
     @objc private func openImage() { model.importImage() }
     @objc private func settings() { model.section = .settings; model.showMainWindow() }
     @objc private func demo() { model.openEditor(DemoArtwork.make()) }
@@ -343,33 +348,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         do {
             let directory = URL(fileURLWithPath: path, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            for (section, filename) in [(AppSection.capture, "01-home.png"), (.history, "02-history.png"), (.settings, "03-settings.png")] {
-                model.section = section
-                try await Task.sleep(nanoseconds: 700_000_000)
-                if let view = window?.contentView { try render(view, to: directory.appendingPathComponent(filename)) }
+            for appearance in [AppearancePreference.light, .dark] {
+                AppearanceStore.apply(appearance)
+                window?.appearance = appearance.nsAppearance
+                window?.backgroundColor = Palette.backgroundNSColor
+                let output = directory.appendingPathComponent(appearance.rawValue, isDirectory: true)
+                try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+                try await renderPreviewSet(to: output)
             }
-            model.section = .capture
-            try await Task.sleep(nanoseconds: 400_000_000)
-            if let view = window?.contentView {
-                scrollPreview(in: view, to: 430)
-                try await Task.sleep(nanoseconds: 400_000_000)
-                try render(view, to: directory.appendingPathComponent("01-home-recording.png"))
-            }
-            let editor = EditorWindowController(image: DemoArtwork.make(), onCopy: { _ in true }, onSave: { _ in true })
-            editor.editorModel.commit(EditorAnnotation(tool: .rectangle, points: [CGPoint(x: 82, y: 273), CGPoint(x: 598, y: 448)], color: NSColor(srgbRed: 0.49, green: 0.35, blue: 0.94, alpha: 1), lineWidth: 5))
-            editor.editorModel.commit(EditorAnnotation(tool: .arrow, points: [CGPoint(x: 625, y: 548), CGPoint(x: 826, y: 415)], color: NSColor(srgbRed: 0.98, green: 0.32, blue: 0.38, alpha: 1), lineWidth: 6))
-            editor.editorModel.commit(EditorAnnotation(tool: .number, points: [CGPoint(x: 742, y: 210)], color: NSColor(srgbRed: 0.49, green: 0.35, blue: 0.94, alpha: 1), lineWidth: 5, number: 1, fontSize: 32))
-            editor.editorModel.commit(EditorAnnotation(tool: .text, points: [CGPoint(x: 812, y: 178)], color: NSColor(srgbRed: 0.49, green: 0.35, blue: 0.94, alpha: 1), lineWidth: 5, text: "留住这一刻", fontSize: 30))
-            previewEditor = editor; editor.showWindow(nil)
-            try await Task.sleep(nanoseconds: 900_000_000)
-            let copyTarget = NSApp.target(forAction: #selector(AnnotationCanvasView.copy(_:)), to: nil, from: nil)
-            let undoTarget = NSApp.target(forAction: #selector(AnnotationCanvasView.undo(_:)), to: nil, from: nil)
-            print("EDITOR_RESPONDER_COPY \(copyTarget is AnnotationCanvasView) UNDO \(undoTarget is AnnotationCanvasView)")
-            if let view = editor.window?.contentView { try render(view, to: directory.appendingPathComponent("04-editor.png")) }
-            try renderRecordingChrome(to: directory)
             print("PREVIEWS_OK \(path)")
         } catch { fputs("Preview failed: \(error)\n", stderr) }
         NSApp.terminate(nil)
+    }
+
+    private func renderPreviewSet(to directory: URL) async throws {
+        for (section, filename) in [(AppSection.capture, "01-home.png"), (.history, "02-history.png"), (.settings, "03-settings.png")] {
+            model.section = section
+            try await Task.sleep(nanoseconds: 700_000_000)
+            if let view = window?.contentView {
+                scrollPreview(in: view, to: 0)
+                try await Task.sleep(nanoseconds: 200_000_000)
+                try render(view, to: directory.appendingPathComponent(filename))
+            }
+        }
+        model.section = .capture
+        try await Task.sleep(nanoseconds: 400_000_000)
+        if let view = window?.contentView {
+            scrollPreview(in: view, to: 430)
+            try await Task.sleep(nanoseconds: 400_000_000)
+            try render(view, to: directory.appendingPathComponent("01-home-recording.png"))
+        }
+        previewEditor?.close()
+        let editor = EditorWindowController(image: DemoArtwork.make(), onCopy: { _ in true }, onSave: { _ in true })
+        editor.window?.appearance = NSApp.appearance
+        editor.editorModel.commit(EditorAnnotation(tool: .rectangle, points: [CGPoint(x: 82, y: 273), CGPoint(x: 598, y: 448)], color: NSColor(srgbRed: 0.49, green: 0.35, blue: 0.94, alpha: 1), lineWidth: 5))
+        editor.editorModel.commit(EditorAnnotation(tool: .arrow, points: [CGPoint(x: 625, y: 548), CGPoint(x: 826, y: 415)], color: NSColor(srgbRed: 0.98, green: 0.32, blue: 0.38, alpha: 1), lineWidth: 6))
+        editor.editorModel.commit(EditorAnnotation(tool: .number, points: [CGPoint(x: 742, y: 210)], color: NSColor(srgbRed: 0.49, green: 0.35, blue: 0.94, alpha: 1), lineWidth: 5, number: 1, fontSize: 32))
+        editor.editorModel.commit(EditorAnnotation(tool: .text, points: [CGPoint(x: 812, y: 178)], color: NSColor(srgbRed: 0.49, green: 0.35, blue: 0.94, alpha: 1), lineWidth: 5, text: "留住这一刻", fontSize: 30))
+        previewEditor = editor; editor.showWindow(nil)
+        try await Task.sleep(nanoseconds: 900_000_000)
+        let copyTarget = NSApp.target(forAction: #selector(AnnotationCanvasView.copy(_:)), to: nil, from: nil)
+        let undoTarget = NSApp.target(forAction: #selector(AnnotationCanvasView.undo(_:)), to: nil, from: nil)
+        print("EDITOR_RESPONDER_COPY \(copyTarget is AnnotationCanvasView) UNDO \(undoTarget is AnnotationCanvasView)")
+        if let view = editor.window?.contentView { try render(view, to: directory.appendingPathComponent("04-editor.png")) }
+        try renderRecordingChrome(to: directory)
     }
 
     private func runRecordSmoke(to path: String) async {
@@ -391,6 +413,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.terminate(nil)
     }
 
+    private func runGIFExport(from sourcePath: String, to destinationPath: String) async {
+        let source = URL(fileURLWithPath: sourcePath)
+        let destination = URL(fileURLWithPath: destinationPath)
+        do {
+            try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let result = try await GIFExporter.export(from: source, to: destination)
+            let inspection = try GIFInspector.inspect(url: destination)
+            guard inspection.header.hasPrefix("GIF"), inspection.frameCount > 1, inspection.width >= 2, inspection.height >= 2, inspection.fileSize > 32 else {
+                fputs("GIF_EXPORT_FAILED: unreadable gif \(inspection)\n", stderr)
+                exit(2)
+            }
+            print("GIF_EXPORT_OK \(result.width)x\(result.height) frames=\(result.frameCount) bytes=\(result.fileSize) header=\(inspection.header) path=\(destination.path)")
+        } catch {
+            fputs("GIF_EXPORT_FAILED: \(error.localizedDescription)\n", stderr)
+            exit(2)
+        }
+        NSApp.terminate(nil)
+    }
+
     private func renderRecordingChrome(to directory: URL) throws {
         let state = RecordingControlState()
         state.mode = .region
@@ -405,6 +446,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSApp.appearance
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.contentView = hosting
         window.orderFrontRegardless()
         hosting.layoutSubtreeIfNeeded()

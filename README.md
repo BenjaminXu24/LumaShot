@@ -141,6 +141,12 @@ Tests run without screen permissions. See [CONTRIBUTING.md](CONTRIBUTING.md) for
 build/LumaShot.app/Contents/MacOS/LumaShot --render-previews build/previews
 ```
 
+Previews are written to `build/previews/light/` and `build/previews/dark/`. Convert an MP4 to GIF with:
+
+```sh
+build/LumaShot.app/Contents/MacOS/LumaShot --export-gif build/smoke.mp4 build/smoke.gif
+```
+
 ## Contribute
 
 Bug reports, scrolling compatibility reports, accessibility improvements, and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), check the [changelog](CHANGELOG.md), or [open an issue](https://github.com/BenjaminXu24/LumaShot/issues).

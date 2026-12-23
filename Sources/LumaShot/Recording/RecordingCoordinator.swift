@@ -7,6 +7,7 @@ final class RecordingCoordinator: ObservableObject {
     @Published private(set) var phase: RecordingPhase = .idle
     @Published private(set) var elapsedText = "00:00"
     @Published private(set) var lastSavedURL: URL?
+    @Published private(set) var lastGIFURL: URL?
 
     let session = RecordingSession()
     var onStatus: ((String) -> Void)?
@@ -28,6 +29,8 @@ final class RecordingCoordinator: ObservableObject {
     private var localKeyMonitor: Any?
     private var pendingNotice: String?
     private var finishing = false
+    private var gifTask: Task<Void, Never>?
+    private var gifCancellation: GIFExportCancellation?
     private let directory: URL
 
     var isActive: Bool { session.isActive }
@@ -404,12 +407,91 @@ final class RecordingCoordinator: ObservableObject {
             NSPasteboard.general.setString(url.path, forType: .string)
             self?.onToast?("已复制录屏路径")
         }
+        controls.state.onExportGIF = { [weak self] in self?.exportLastRecordingAsGIF() }
+        controls.state.onCancelGIF = { [weak self] in self?.cancelGIFExport() }
+        controls.state.onRevealGIF = { [weak self] in
+            guard let url = self?.lastGIFURL else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+        controls.state.onCopyGIFFile = { [weak self] in
+            guard let url = self?.lastGIFURL else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.writeObjects([url as NSURL])
+            self?.onToast?("已复制 GIF 文件")
+        }
+        controls.state.onCopyGIFPath = { [weak self] in
+            guard let url = self?.lastGIFURL else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url.path, forType: .string)
+            self?.onToast?("已复制 GIF 路径")
+        }
         controls.state.onDismiss = { [weak self] in
+            self?.cancelGIFExport()
             self?.controls.close()
             self?.session.reset()
             self?.target = nil
             self?.pendingNotice = nil
             self?.publish()
+        }
+    }
+
+    func exportLastRecordingAsGIF() {
+        guard let source = lastSavedURL else {
+            onError?("还没有可导出的录屏。")
+            return
+        }
+        exportGIF(from: source)
+    }
+
+    func cancelGIFExport() {
+        gifCancellation?.cancel()
+        gifTask?.cancel()
+        gifTask = nil
+        if controls.state.gifPhase == .exporting {
+            controls.state.gifPhase = .idle
+            controls.state.gifProgress = 0
+            controls.state.gifNotice = "已取消 GIF 导出。"
+        }
+        gifCancellation = nil
+    }
+
+    private func exportGIF(from source: URL) {
+        cancelGIFExport()
+        let cancellation = GIFExportCancellation()
+        gifCancellation = cancellation
+        controls.state.gifPhase = .exporting
+        controls.state.gifProgress = 0
+        controls.state.gifNotice = nil
+        let destination = GIFOutput.uniqueDestination(for: source)
+        gifTask = Task { [weak self] in
+            do {
+                let result = try await GIFExporter.export(
+                    from: source,
+                    to: destination,
+                    cancellation: cancellation
+                ) { [weak self] value in
+                    Task { @MainActor in
+                        self?.controls.state.gifProgress = value
+                    }
+                }
+                guard let self, !cancellation.isCancelled else { return }
+                self.lastGIFURL = result.url
+                self.controls.state.gifPhase = .finished
+                self.controls.state.gifProgress = 1
+                self.controls.state.gifFileName = result.url.lastPathComponent
+                self.onToast?("GIF 已保存")
+                self.onStatus?("GIF 完成 · \(result.url.lastPathComponent)")
+            } catch GIFExportError.cancelled {
+                guard let self else { return }
+                self.controls.state.gifPhase = .idle
+                self.controls.state.gifProgress = 0
+                self.controls.state.gifNotice = "已取消 GIF 导出。"
+            } catch {
+                guard let self else { return }
+                self.controls.state.gifPhase = .failed
+                self.controls.state.gifNotice = error.localizedDescription
+                self.onToast?(error.localizedDescription)
+            }
         }
     }
 
