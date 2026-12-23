@@ -58,15 +58,6 @@ enum Motion {
     }
 }
 
-enum Palette {
-    static let accent = Color(red: 0.46, green: 0.36, blue: 0.91)
-    static let ink = Color(red: 0.12, green: 0.14, blue: 0.22)
-    /// Secondary text. RGB 96/99/116 keeps ≥ 5.6:1 on the light background.
-    static let muted = Color(red: 0.376, green: 0.388, blue: 0.455)
-    static let background = Color(red: 0.969, green: 0.973, blue: 0.985)
-    static let border = Color(red: 0.90, green: 0.91, blue: 0.94)
-}
-
 extension NSImage {
     var pixelSizeDescription: String {
         guard let cg = cgImage(forProposedRect: nil, context: nil, hints: nil) else { return "" }

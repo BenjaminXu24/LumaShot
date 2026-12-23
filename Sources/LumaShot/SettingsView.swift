@@ -16,6 +16,19 @@ struct SettingsContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 23) {
+            settingsGroup("外观", symbol: "circle.lefthalf.filled") {
+                settingRow("外观模式", subtitle: "默认跟随系统。浅色与深色会立即应用到主界面、编辑器和录屏控制条。") {
+                    Picker("", selection: $model.appearancePreference) {
+                        ForEach(AppearancePreference.allCases) { preference in
+                            Text(preference.title).tag(preference)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 228)
+                    .accessibilityLabel("外观模式")
+                }
+            }
             settingsGroup("截图体验", symbol: "sparkles") {
                 settingRow("截图后自动复制", subtitle: "打开标注编辑器的同时，将原始截图复制到剪贴板") {
                     Toggle("", isOn: $model.autoCopy).labelsHidden().toggleStyle(.switch).controlSize(.small)
@@ -82,7 +95,7 @@ struct SettingsContent: View {
                         Button("移除", action: removeAPIKey).font(.system(size: 11)).disabled(!keyStored)
                     }
                     if keyStored {
-                        Text("已保存在本机钥匙串").font(.system(size: 10, weight: .medium)).foregroundStyle(Color(red: 0.25, green: 0.61, blue: 0.44))
+                        Text("已保存在本机钥匙串").font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.success)
                     }
                     if let keyMessage {
                         Text(keyMessage).font(.system(size: 10)).foregroundStyle(Palette.muted)
@@ -200,7 +213,7 @@ struct SettingsContent: View {
         VStack(alignment: .leading, spacing: 15) {
             Label(title, systemImage: symbol).font(.system(size: 13, weight: .semibold))
             VStack(alignment: .leading, spacing: 13, content: content).padding(20)
-                .background(.white, in: RoundedRectangle(cornerRadius: 13))
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 13))
                 .overlay(RoundedRectangle(cornerRadius: 13).stroke(Palette.border.opacity(0.75)))
         }
     }
@@ -219,7 +232,7 @@ struct SettingsContent: View {
     private func permissionButton(granted: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(granted ? "已授权" : "开启权限", systemImage: granted ? "checkmark.circle.fill" : "arrow.up.right")
-                .font(.system(size: 11, weight: .medium)).foregroundStyle(granted ? Color(red: 0.25, green: 0.61, blue: 0.44) : Palette.accent)
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(granted ? Palette.success : Palette.accentText)
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .background((granted ? Color.green : Palette.accent).opacity(0.06), in: Capsule())
         }.buttonStyle(.plain)
