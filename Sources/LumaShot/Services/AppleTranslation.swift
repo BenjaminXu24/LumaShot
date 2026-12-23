@@ -213,30 +213,6 @@ enum AppleOfflineAvailability {
     }
 }
 
-enum AppleOfflineTranslator {
-    /// Headless helper used by preview evidence. The editor itself still drives Apple
-    /// translation through the existing SwiftUI `translationTask` host.
-    static func translate(text: String, sourceIdentifier: String?, targetIdentifier: String) async throws -> String {
-        #if canImport(Translation)
-        if #available(macOS 26, *) {
-            let source = Locale.Language(identifier: sourceIdentifier ?? "en")
-            let target = Locale.Language(identifier: targetIdentifier)
-            let session = TranslationSession(installedSource: source, target: target)
-            let response = try await session.translate(text)
-            let translated = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !translated.isEmpty else { throw AppleOfflineTranslationError.empty }
-            return translated
-        }
-        #endif
-        throw AppleOfflineTranslationError.unavailable
-    }
-}
-
-enum AppleOfflineTranslationError: Error {
-    case unavailable
-    case empty
-}
-
 struct AppleTranslationAttachment: ViewModifier {
     @Binding var request: AppleTranslationRequest?
     var onSuccess: (String) -> Void
