@@ -13,7 +13,7 @@ enum RecordingChrome {
     static let panelWidth: CGFloat = 428
     static let setupHeight: CGFloat = 118
     static let hudHeight: CGFloat = 52
-    static let doneHeight: CGFloat = 188
+    static let doneHeight: CGFloat = 168
     static let corner: CGFloat = 14
     static let motion: Double = 0.16
 

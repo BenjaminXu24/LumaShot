@@ -222,7 +222,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for (section, filename) in [(AppSection.capture, "01-home.png"), (.history, "02-history.png"), (.settings, "03-settings.png")] {
             model.section = section
             try await Task.sleep(nanoseconds: 700_000_000)
-            if let view = window?.contentView { try render(view, to: directory.appendingPathComponent(filename)) }
+            if let view = window?.contentView {
+                scrollPreview(in: view, to: 0)
+                try await Task.sleep(nanoseconds: 200_000_000)
+                try render(view, to: directory.appendingPathComponent(filename))
+            }
         }
         model.section = .capture
         try await Task.sleep(nanoseconds: 400_000_000)
