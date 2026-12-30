@@ -1,5 +1,4 @@
 import Combine
-import CommonCrypto
 import CoreGraphics
 import Vision
 
@@ -361,18 +360,21 @@ final class VisionLineCache: @unchecked Sendable {
         usesLanguageCorrection: Bool,
         automaticallyDetectsLanguage: Bool
     ) async throws -> [TextRecognition.RecognizedLine] {
+        let fingerprintStart = CFAbsoluteTimeGetCurrent()
         let key = Self.key(
             image: image,
             languages: languages,
             usesLanguageCorrection: usesLanguageCorrection,
             automaticallyDetectsLanguage: automaticallyDetectsLanguage
         )
+        let fingerprintMs = (CFAbsoluteTimeGetCurrent() - fingerprintStart) * 1000
         if let cached = cached(key) { return cached }
         let recognized = try await Self.perform(
             image: image,
             languages: languages,
             usesLanguageCorrection: usesLanguageCorrection,
-            automaticallyDetectsLanguage: automaticallyDetectsLanguage
+            automaticallyDetectsLanguage: automaticallyDetectsLanguage,
+            fingerprintMs: fingerprintMs
         )
         store(recognized, for: key)
         return recognized
@@ -404,35 +406,80 @@ final class VisionLineCache: @unchecked Sendable {
     }
 
     static func fingerprint(_ image: CGImage) -> String {
+        let header = "\(image.width)x\(image.height)-\(image.bytesPerRow)-\(image.bitsPerPixel)"
         guard let data = image.dataProvider?.data, let pointer = CFDataGetBytePtr(data) else {
             let address = UInt(bitPattern: Unmanaged.passUnretained(image).toOpaque())
-            return "\(address)-\(image.width)x\(image.height)-nodata"
+            return "\(header)-\(address)-nodata"
         }
         let length = CFDataGetLength(data)
-        var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
-        digest.withUnsafeMutableBufferPointer { buffer in
-            _ = CC_SHA256(pointer, CC_LONG(length), buffer.baseAddress)
+        let bytesPerPixel = max(1, image.bitsPerPixel / 8)
+        var hash: UInt64 = 1_469_598_103_934_665_603
+        func mix(_ value: UInt8) {
+            hash ^= UInt64(value)
+            hash = hash &* 1_099_511_628_211
         }
-        let hex = digest.map { String(format: "%02x", $0) }.joined()
-        return "\(image.width)x\(image.height)-\(image.bytesPerRow)-\(hex)"
+        func mixPixel(x: Int, y: Int) {
+            let index = y * image.bytesPerRow + x * bytesPerPixel
+            guard index >= 0, index + 2 < length else { return }
+            mix(pointer[index])
+            mix(pointer[index + 1])
+            mix(pointer[index + 2])
+        }
+        let rowStep = max(1, image.height / 36)
+        let columnStep = max(1, image.width / 48)
+        var y = 0
+        while y < image.height {
+            var x = 0
+            while x < image.width {
+                mixPixel(x: x, y: y)
+                x += columnStep
+            }
+            y += rowStep
+        }
+        // Screenshots usually put labels near the top-left. Sample that block
+        // densely so two same-size captures with different copy stay distinct.
+        let blockWidth = min(image.width, 320)
+        let blockHeight = min(image.height, 220)
+        var blockY = 0
+        while blockY < blockHeight {
+            var blockX = 0
+            while blockX < blockWidth {
+                mixPixel(x: blockX, y: blockY)
+                blockX += 2
+            }
+            blockY += 2
+        }
+        if image.width > 0, image.height > 0 {
+            mixPixel(x: image.width - 1, y: image.height - 1)
+            mixPixel(x: image.width / 2, y: image.height / 2)
+        }
+        return "\(header)-\(String(hash, radix: 16))"
     }
 
     private static func perform(
         image: CGImage,
         languages: [String],
         usesLanguageCorrection: Bool,
-        automaticallyDetectsLanguage: Bool
+        automaticallyDetectsLanguage: Bool,
+        fingerprintMs: Double
     ) async throws -> [TextRecognition.RecognizedLine] {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
+                    let scaleStart = CFAbsoluteTimeGetCurrent()
                     let prepared = OCRImagePrep.imageForVision(image)
+                    let scaleMs = (CFAbsoluteTimeGetCurrent() - scaleStart) * 1000
+                    let visionStart = CFAbsoluteTimeGetCurrent()
                     var lines = try recognize(
                         prepared,
                         languages: languages,
                         usesLanguageCorrection: usesLanguageCorrection,
                         automaticallyDetectsLanguage: automaticallyDetectsLanguage
                     )
+                    let visionMs = (CFAbsoluteTimeGetCurrent() - visionStart) * 1000
+                    #if DEBUG
+                    let recoveryStart = CFAbsoluteTimeGetCurrent()
+                    #endif
                     if OCRTileFallback.shouldRetry(lines: lines, image: prepared) {
                         lines = try recognizeTiles(
                             prepared,
@@ -440,7 +487,10 @@ final class VisionLineCache: @unchecked Sendable {
                             usesLanguageCorrection: usesLanguageCorrection,
                             automaticallyDetectsLanguage: automaticallyDetectsLanguage
                         )
-                    } else if OCRTileFallback.shouldRefine(lines: lines, original: image, prepared: prepared) {
+                    }
+                    // Scaled tiles can locate text and still misread small glyphs.
+                    // Re-read the original pixels whenever the working bitmap was reduced.
+                    if OCRTileFallback.shouldRefine(lines: lines, original: image, prepared: prepared) {
                         let refined = try refineFromOriginal(
                             image,
                             lines: lines,
@@ -448,10 +498,29 @@ final class VisionLineCache: @unchecked Sendable {
                             usesLanguageCorrection: usesLanguageCorrection,
                             automaticallyDetectsLanguage: automaticallyDetectsLanguage
                         )
-                        if refined.count >= lines.count, !refined.isEmpty {
+                        if recognitionScore(refined) >= recognitionScore(lines), !refined.isEmpty {
                             lines = refined
                         }
                     }
+                    if lines.isEmpty, max(image.width, image.height) >= OCRTileFallback.minimumLongSide,
+                       prepared.width != image.width || prepared.height != image.height {
+                        lines = try recognizeTiles(
+                            image,
+                            languages: languages,
+                            usesLanguageCorrection: usesLanguageCorrection,
+                            automaticallyDetectsLanguage: automaticallyDetectsLanguage
+                        )
+                    }
+                    #if DEBUG
+                    if max(image.width, image.height) >= OCRTileFallback.minimumLongSide {
+                        let recoveryMs = (CFAbsoluteTimeGetCurrent() - recoveryStart) * 1000
+                        print(String(
+                            format: "PERF ocr.stages %dx%d fingerprint=%.1f ms scale=%.1f ms vision=%.1f ms recovery=%.1f ms prepared=%dx%d lines=%d",
+                            image.width, image.height, fingerprintMs, scaleMs, visionMs, recoveryMs,
+                            prepared.width, prepared.height, lines.count
+                        ))
+                    }
+                    #endif
                     continuation.resume(returning: lines)
                 } catch {
                     continuation.resume(throwing: error)
@@ -496,12 +565,20 @@ final class VisionLineCache: @unchecked Sendable {
             )
             union = union.union(pixel)
         }
-        let padded = union.insetBy(dx: -48, dy: -48).integral.intersection(bounds)
+        // A tight crop drops neighboring lines the scaled pass skipped, and it
+        // can clip glyph edges so Vision misreads an otherwise sharp original.
+        let padX = max(220, union.width * 0.2)
+        let padY = max(280, union.height * 1.25)
+        let padded = union.insetBy(dx: -padX, dy: -padY).integral.intersection(bounds)
         guard padded.width >= 8, padded.height >= 8,
               padded.width * padded.height < CGFloat(image.width * image.height) * 0.72,
               let cropped = image.cropping(to: padded) else { return lines }
+        // Keep original glyph pixels when the crop already fits Vision's budget.
+        let cropForVision = OCRImagePrep.scale(width: cropped.width, height: cropped.height) < 0.999
+            ? OCRImagePrep.imageForVision(cropped)
+            : cropped
         let local = try recognize(
-            cropped,
+            cropForVision,
             languages: languages,
             usesLanguageCorrection: usesLanguageCorrection,
             automaticallyDetectsLanguage: automaticallyDetectsLanguage
@@ -547,6 +624,10 @@ final class VisionLineCache: @unchecked Sendable {
             })
         }
         return OCRTileFallback.merge(collected)
+    }
+
+    private static func recognitionScore(_ lines: [TextRecognition.RecognizedLine]) -> Int {
+        lines.reduce(0) { $0 + $1.text.count } + lines.count * 8
     }
 }
 
