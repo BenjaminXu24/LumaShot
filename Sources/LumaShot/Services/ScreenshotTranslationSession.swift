@@ -67,6 +67,9 @@ final class ScreenshotTranslationSession: ObservableObject {
     private var pendingBlocks: [ScreenshotTranslationBlock] = []
     private var pendingChinese: [TextRecognition.RecognizedLine] = []
     private var pendingAPIKey: String?
+    private var appleGroups: [[ScreenshotTranslationBlock]] = []
+    private var appleGroupIndex = 0
+    private var appleTranslated: [String: String] = [:]
     private var appleOSAvailable: Bool
 
     init(
@@ -99,6 +102,9 @@ final class ScreenshotTranslationSession: ObservableObject {
         pendingBlocks = []
         pendingChinese = []
         pendingAPIKey = nil
+        appleGroups = []
+        appleGroupIndex = 0
+        appleTranslated = [:]
         appleRequest = nil
         showConsent = false
         showKeyPrompt = false
@@ -164,9 +170,24 @@ final class ScreenshotTranslationSession: ObservableObject {
         appleTimeoutTask?.cancel()
         appleTimeoutTask = nil
         appleRequest = nil
-        for index in pendingBlocks.indices {
-            let cleaned = mapping[pendingBlocks[index].id]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let group = appleGroups.indices.contains(appleGroupIndex) ? appleGroups[appleGroupIndex] : pendingBlocks
+        for block in group {
+            let cleaned = mapping[block.id]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !cleaned.isEmpty else {
+                phase = .failed(AppleTranslationMessages.empty)
+                onMessage?(AppleTranslationMessages.empty)
+                return
+            }
+            appleTranslated[block.id] = cleaned
+        }
+        appleGroupIndex += 1
+        if appleGroupIndex < appleGroups.count {
+            phase = .translating(completed: appleTranslated.count, total: pendingBlocks.count)
+            startAppleBatch()
+            return
+        }
+        for index in pendingBlocks.indices {
+            guard let cleaned = appleTranslated[pendingBlocks[index].id] else {
                 phase = .failed(AppleTranslationMessages.empty)
                 onMessage?(AppleTranslationMessages.empty)
                 return
@@ -275,9 +296,28 @@ final class ScreenshotTranslationSession: ObservableObject {
         }
     }
 
+    /// Apple Translation uses one source language per session, so mixed screenshots
+    /// are split into batches that share the same detected language.
+    static func appleLanguageGroups(_ blocks: [ScreenshotTranslationBlock]) -> [[ScreenshotTranslationBlock]] {
+        var order: [String] = []
+        var grouped: [String: [ScreenshotTranslationBlock]] = [:]
+        for block in blocks {
+            let key = ScreenshotTranslationLanguage.appleSourceIdentifier(for: block.sourceText) ?? ""
+            if grouped[key] == nil { order.append(key) }
+            grouped[key, default: []].append(block)
+        }
+        return order.compactMap { grouped[$0] }
+    }
+
     private func startAppleBatch() {
+        if appleGroups.isEmpty {
+            appleGroups = Self.appleLanguageGroups(pendingBlocks)
+            appleGroupIndex = 0
+            appleTranslated = [:]
+        }
+        guard appleGroups.indices.contains(appleGroupIndex) else { return }
         let token = generation
-        let blocks = pendingBlocks
+        let blocks = appleGroups[appleGroupIndex]
         let joined = blocks.map(\.sourceText).joined(separator: "\n")
         task = Task { [weak self] in
             guard let self else { return }

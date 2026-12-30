@@ -204,6 +204,45 @@ final class ScreenshotTranslationTests: XCTestCase {
         XCTAssertNil(session.appleRequest)
     }
 
+    func testAppleOfflineScreenshotTranslationBatchesBySourceLanguage() async throws {
+        let defaults = try makeDefaults()
+        var preferences = TranslationPreferences.standard
+        preferences.engine = .apple
+        preferences.save(to: defaults)
+        var preparedSources: [String?] = []
+        let session = ScreenshotTranslationSession(
+            recognizer: FixedLineRecognizer([
+                TextRecognition.RecognizedLine(text: "Save the current document", boundingBox: CGRect(x: 0.1, y: 0.2, width: 0.4, height: 0.08)),
+                TextRecognition.RecognizedLine(text: "これは日本語の説明です", boundingBox: CGRect(x: 0.1, y: 0.4, width: 0.4, height: 0.08)),
+                TextRecognition.RecognizedLine(text: "Cancel the current operation", boundingBox: CGRect(x: 0.1, y: 0.6, width: 0.4, height: 0.08))
+            ]),
+            secrets: ThrowingSecretStore(),
+            translator: DeepSeekTranslator(transport: EmptyTransport()),
+            defaults: defaults,
+            apple: RecordingApplePreparing { _, source, target in
+                preparedSources.append(source)
+                XCTAssertEqual(target, "zh-Hans")
+                return .ready(AppleLanguagePair(sourceIdentifier: source ?? "en", targetIdentifier: "zh-Hans"))
+            },
+            appleOSAvailable: true
+        )
+        session.start(image: try solidImage())
+        await session.finishCurrentWork()
+        try await waitUntil { session.appleRequest != nil }
+        XCTAssertEqual(session.appleRequest?.sourceIdentifier, "en")
+        XCTAssertEqual(Set(session.appleRequest?.batch.map(\.text) ?? []), Set(["Save the current document", "Cancel the current operation"]))
+        let english = Dictionary(uniqueKeysWithValues: (session.appleRequest?.batch ?? []).map { ($0.id, "译文") })
+        session.completeAppleBatch(english)
+        await session.finishCurrentWork()
+        try await waitUntil { session.appleRequest?.sourceIdentifier == "ja" }
+        XCTAssertEqual(session.appleRequest?.batch.map(\.text), ["これは日本語の説明です"])
+        let japaneseID = try XCTUnwrap(session.appleRequest?.batch.first?.id)
+        session.completeAppleBatch([japaneseID: "你好世界"])
+        try await waitUntil { session.phase == .idle }
+        XCTAssertEqual(preparedSources, ["en", "ja"])
+        XCTAssertNil(session.appleRequest)
+    }
+
     func testNoTranslatableTextLeavesOriginalAndReportsMessage() async throws {
         let defaults = try makeDefaults()
         var message: String?
