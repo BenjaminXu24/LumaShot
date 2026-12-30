@@ -8,6 +8,8 @@ struct SettingsContent: View {
     @AppStorage(TranslationPreferences.consentKey) private var consentGranted = false
     @State private var apiKeyDraft = ""
     @State private var keyStored = false
+    @State private var managingKey = false
+    @State private var checkingKey = false
     @State private var keyMessage: String?
 
     private var selectedEngine: TranslationEngine { TranslationEngine(rawValue: engineRaw) ?? .deepSeek }
@@ -39,35 +41,32 @@ struct SettingsContent: View {
                         .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
                 if !model.showDockIcon && !model.showMenuIcon {
-                    Divider().opacity(0.45)
-                    settingRow("关闭窗口后仍可用快捷键截图", subtitle: "要回到这里，请从「应用程序」重新打开拾光截图。") {
-                        Button("退出拾光截图") { NSApp.terminate(nil) }
-                            .controlSize(.small)
-                    }
+                    Text("关闭窗口后仍可用快捷键截图。从「应用程序」打开拾光截图，即可回到主窗口。")
+                        .font(.system(size: 11)).foregroundStyle(Palette.muted)
                 }
             }
             settingsGroup("截图体验", symbol: "sparkles") {
                 settingRow("截图后自动复制", subtitle: "打开标注编辑器的同时，将原始截图复制到剪贴板") {
-                    Toggle("", isOn: $model.autoCopy).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    Toggle("截图后自动复制", isOn: $model.autoCopy).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
                 Divider().opacity(0.45)
                 settingRow("完成提示音", subtitle: "用一声轻响，告诉你截图已完成") {
-                    Toggle("", isOn: $model.playSound).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    Toggle("完成提示音", isOn: $model.playSound).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
                 Divider().opacity(0.45)
                 settingRow("截图延时", subtitle: "为展开菜单、切换页面留一点时间") {
-                    Picker("", selection: $model.captureDelay) {
+                    Picker("截图延时", selection: $model.captureDelay) {
                         Text("立即截图").tag(0); Text("延时 3 秒").tag(3); Text("延时 5 秒").tag(5)
                     }.labelsHidden().frame(width: 130)
                 }
                 Divider().opacity(0.45)
                 settingRow("登录时启动", subtitle: "登录 Mac 后自动启动拾光截图") {
-                    Toggle("", isOn: Binding(get: { model.launchAtLogin }, set: model.setLogin)).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    Toggle("登录时启动", isOn: Binding(get: { model.launchAtLogin }, set: model.setLogin)).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
             }
             settingsGroup("翻译", symbol: "character.bubble") {
                 settingRow("翻译引擎", subtitle: "DeepSeek 为默认在线引擎。Apple 离线翻译需要 macOS 15 或更高版本，文字不出设备。") {
-                    Picker("", selection: engineSelection) {
+                    Picker("翻译引擎", selection: engineSelection) {
                         ForEach(TranslationEngine.allCases) { engine in
                             Text(engine.title).tag(engine)
                         }
@@ -82,7 +81,7 @@ struct SettingsContent: View {
                 }
                 Divider().opacity(0.45)
                 settingRow("原文语言", subtitle: "自动检测，或指定中文、English、Filipino") {
-                    Picker("", selection: sourceSelection) {
+                    Picker("原文语言", selection: sourceSelection) {
                         ForEach(TranslationSourceChoice.allCases) { choice in
                             Text(choice.title).tag(choice)
                         }
@@ -92,7 +91,7 @@ struct SettingsContent: View {
                 }
                 Divider().opacity(0.45)
                 settingRow("目标语言", subtitle: "译成中文、English 或 Filipino") {
-                    Picker("", selection: targetSelection) {
+                    Picker("目标语言", selection: targetSelection) {
                         ForEach(TranslationLanguage.allCases) { language in
                             Text(language.title).tag(language)
                         }
@@ -101,29 +100,41 @@ struct SettingsContent: View {
                     .frame(width: 160)
                 }
                 Divider().opacity(0.45)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("DeepSeek API Key").font(.system(size: 12, weight: .medium))
-                    Text("只保存在本机钥匙串，不会写入截图、日志或源码。").font(.system(size: 10)).foregroundStyle(Palette.muted)
-                    HStack(spacing: 8) {
-                        SecureField(keyStored ? "输入新的 Key 以替换" : "粘贴 API Key", text: $apiKeyDraft)
-                            .textFieldStyle(.roundedBorder)
-                            .accessibilityLabel("DeepSeek API Key")
-                        Button("保存", action: saveAPIKey).font(.system(size: 11))
-                        Button("移除", action: removeAPIKey).font(.system(size: 11)).disabled(!keyStored)
+                DisclosureGroup("管理 DeepSeek API Key", isExpanded: $managingKey) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("只保存在本机钥匙串，用于在线翻译。").font(.system(size: 10)).foregroundStyle(Palette.muted)
+                        HStack(spacing: 8) {
+                            SecureField(keyStored ? "输入新的 Key 以替换" : "粘贴 API Key", text: $apiKeyDraft)
+                                .textFieldStyle(.roundedBorder)
+                                .accessibilityLabel("DeepSeek API Key")
+                            Button("保存", action: saveAPIKey).font(.system(size: 11))
+                            Button("移除", action: removeAPIKey).font(.system(size: 11)).disabled(!keyStored)
+                        }
+                        if keyStored {
+                            Text("已保存在本机钥匙串").font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.success)
+                        }
+                        if let keyMessage {
+                            Text(keyMessage).font(.system(size: 10)).foregroundStyle(Palette.muted)
+                        }
                     }
-                    if keyStored {
-                        Text("已保存在本机钥匙串").font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.success)
-                    }
-                    if let keyMessage {
-                        Text(keyMessage).font(.system(size: 10)).foregroundStyle(Palette.muted)
-                    }
-                    if consentGranted {
-                        Button("撤回在线翻译同意") { consentGranted = false }
-                            .font(.system(size: 11))
-                            .buttonStyle(.plain)
-                    }
+                    .padding(.vertical, 6)
+                    .disabled(checkingKey)
                 }
-                .padding(.vertical, 3)
+                .font(.system(size: 12, weight: .medium))
+                .task(id: managingKey) {
+                    guard managingKey else { apiKeyDraft = ""; return }
+                    checkingKey = true
+                    keyMessage = nil
+                    let stored = await Task.detached { try? DeepSeekCredential().hasAPIKey() }.value
+                    guard !Task.isCancelled else { return }
+                    checkingKey = false
+                    keyStored = stored ?? false
+                    if stored == nil { keyMessage = "无法读取钥匙串。" }
+                }
+                if consentGranted {
+                    Button("撤回在线翻译同意") { consentGranted = false }
+                        .font(.system(size: 11))
+                }
             }
             settingsGroup("系统权限", symbol: "hand.raised") {
                 settingRow("屏幕录制", subtitle: "用于区域、窗口、全屏、滚动截图和录屏") {
@@ -175,7 +186,6 @@ struct SettingsContent: View {
             }.padding(.top, 3)
         }
         .onAppear {
-            refreshKeyStored()
             model.refreshPermissions()
         }
         .onDisappear { apiKeyDraft = "" }
@@ -191,15 +201,6 @@ struct SettingsContent: View {
 
     private var targetSelection: Binding<TranslationLanguage> {
         Binding(get: { selectedTarget }, set: { targetRaw = $0.rawValue })
-    }
-
-    private func refreshKeyStored() {
-        do {
-            keyStored = try DeepSeekCredential().hasAPIKey()
-        } catch {
-            keyStored = false
-            keyMessage = "无法读取钥匙串。"
-        }
     }
 
     private func saveAPIKey() {

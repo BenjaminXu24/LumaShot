@@ -69,7 +69,7 @@ The original `LumaShot-v0.1.0-macOS-universal.zip` and its `SHA256SUMS.txt` rema
 | Display | Control + Shift + 3 | Capture the display under the pointer |
 | Scrolling | Control + Shift + 4 | Select content, then scroll automatically or add frames manually |
 
-Press **Esc** or right-click to cancel region/window selection. Global shortcuts remain active after closing the window. Dock and menu bar icons are hidden by default. Reopen LumaShot from Applications and go to Settings → Appearance to enable either icon or quit while both are hidden.
+Press **Esc** or right-click to cancel region/window selection. Global shortcuts remain active after closing the window. Dock and menu bar icons are hidden by default. Reopen LumaShot from Applications and go to Settings → Appearance to enable either icon. Use Quit at the bottom of the sidebar to exit.
 
 For scrolling captures, select the scrolling content and avoid stationary sidebars or video. Adjacent frames need overlap. In manual mode, scroll approximately half a viewport and choose **添加当前屏 / Add current frame**, then **完成 / Finish**. Automatic mode pauses at the bottom. If alignment fails, the app keeps the existing result and asks you to scroll back slightly before retrying.
 

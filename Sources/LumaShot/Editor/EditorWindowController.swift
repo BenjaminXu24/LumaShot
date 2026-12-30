@@ -2,7 +2,13 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class EditorWindowController: NSWindowController {
+final class EditorWindowController: NSWindowController, NSWindowDelegate {
+    var onClose: (() -> Void)?
+
+    func windowWillClose(_ notification: Notification) {
+        onClose?()
+    }
+
     let editorModel: AnnotationEditorModel
     init(image: NSImage, onCopy: @escaping (NSImage) -> Bool, onSave: @escaping (NSImage) -> Bool) {
         editorModel = AnnotationEditorModel(image: image, onCopy: onCopy, onSave: onSave)
@@ -19,6 +25,7 @@ final class EditorWindowController: NSWindowController {
         window.contentView = NSHostingView(rootView: AnnotationEditorView(model: editorModel))
         window.center()
         super.init(window: window)
+        window.delegate = self
         editorModel.onCloseEditor = { [weak self] in
             self?.window?.close()
         }
@@ -31,13 +38,13 @@ private struct AnnotationEditorView: View {
     private let accent = Palette.accent
     private let ink = Palette.ink
     private let muted = Palette.muted
-    private let colors: [NSColor] = [
-        NSColor(srgbRed: 0.49, green: 0.35, blue: 0.94, alpha: 1),
-        NSColor(srgbRed: 0.98, green: 0.32, blue: 0.38, alpha: 1),
-        NSColor(srgbRed: 1, green: 0.65, blue: 0.15, alpha: 1),
-        NSColor(srgbRed: 0.20, green: 0.70, blue: 0.54, alpha: 1),
-        NSColor(srgbRed: 0.22, green: 0.55, blue: 0.96, alpha: 1),
-        NSColor(srgbRed: 0.15, green: 0.16, blue: 0.21, alpha: 1)
+    private let colors: [(name: String, value: NSColor)] = [
+        ("紫色", NSColor(srgbRed: 0.49, green: 0.35, blue: 0.94, alpha: 1)),
+        ("红色", NSColor(srgbRed: 0.98, green: 0.32, blue: 0.38, alpha: 1)),
+        ("橙色", NSColor(srgbRed: 1, green: 0.65, blue: 0.15, alpha: 1)),
+        ("绿色", NSColor(srgbRed: 0.20, green: 0.70, blue: 0.54, alpha: 1)),
+        ("蓝色", NSColor(srgbRed: 0.22, green: 0.55, blue: 0.96, alpha: 1)),
+        ("深灰色", NSColor(srgbRed: 0.15, green: 0.16, blue: 0.21, alpha: 1))
     ]
     var body: some View {
         VStack(spacing: 0) {
@@ -173,7 +180,8 @@ private struct AnnotationEditorView: View {
             }
             divider
             HStack(spacing: 7) {
-                ForEach(Array(colors.enumerated()), id: \.offset) { _, color in
+                ForEach(colors, id: \.name) { swatch in
+                    let color = swatch.value
                     Button { model.color = color } label: {
                         Circle().fill(Color(nsColor: color)).frame(width: 18, height: 18)
                             .overlay {
@@ -184,7 +192,9 @@ private struct AnnotationEditorView: View {
                             .overlay(Circle().strokeBorder(Palette.border, lineWidth: 1))
                             .padding(2)
                     }
-                    .buttonStyle(.plain).help("选择标注颜色")
+                    .buttonStyle(.plain).help(swatch.name)
+                    .accessibilityLabel(swatch.name)
+                    .accessibilityAddTraits(model.color.isEqual(color) ? .isSelected : [])
                 }
             }
             ColorPicker("自定颜色", selection: Binding(get: { Color(nsColor: model.color) },

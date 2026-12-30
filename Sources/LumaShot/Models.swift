@@ -43,7 +43,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     case capture, history, settings
     var id: String { rawValue }
     var title: String {
-        switch self { case .capture: return "开始截图"; case .history: return "截图历史"; case .settings: return "偏好设置" }
+        switch self { case .capture: return "截图与录屏"; case .history: return "截图历史"; case .settings: return "偏好设置" }
     }
     var symbol: String {
         switch self { case .capture: return "viewfinder"; case .history: return "square.stack.3d.up"; case .settings: return "slider.horizontal.3" }

@@ -497,19 +497,19 @@ final class RecordingCoordinator: ObservableObject {
 
     private func startTimer() {
         stopTimer()
-        tick()
+        controls.state.elapsedText = elapsedText
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
     }
 
     private func tick() {
-        elapsedText = RecordingClock.format(session.elapsed())
+        let formatted = RecordingClock.format(session.elapsed())
+        guard session.isRecording, formatted != elapsedText else { return }
+        elapsedText = formatted
         controls.state.elapsedText = elapsedText
         onChromeChange?()
-        if session.isRecording {
-            onStatus?("正在录屏 \(elapsedText)")
-        }
+        onStatus?("正在录屏 \(elapsedText)")
     }
 
     private func stopTimer() {

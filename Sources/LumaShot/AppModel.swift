@@ -15,8 +15,8 @@ final class AppModel: ObservableObject {
     @Published var search = ""
     @Published var captureInProgress = false
     @Published var recordingIsActive = false
-    @Published var recordingIsLive = false
-    @Published var recordingElapsedText = "00:00"
+    var recordingIsLive: Bool { recording.isRecording }
+    var recordingElapsedText: String { recording.elapsedText }
     @Published var shortcutIssues: [String] = []
     @Published var autoCopy = UserDefaults.standard.bool(forKey: "autoCopy") {
         didSet { UserDefaults.standard.set(autoCopy, forKey: "autoCopy") }
@@ -113,9 +113,9 @@ final class AppModel: ObservableObject {
         recording.onToast = { [weak self] message in self?.showToast(message) }
         recording.onChromeChange = { [weak self] in
             guard let self else { return }
-            self.recordingIsActive = self.recording.isActive
-            self.recordingIsLive = self.recording.isRecording
-            self.recordingElapsedText = self.recording.elapsedText
+            if self.recordingIsActive != self.recording.isActive {
+                self.recordingIsActive = self.recording.isActive
+            }
             self.onRecordingChromeChange?()
         }
         recording.onSessionEnded = { [weak self] in
@@ -175,7 +175,6 @@ final class AppModel: ObservableObject {
     }
 
     func openEditor(_ image: NSImage) {
-        editors.removeAll { $0.window?.isVisible == false && $0.window?.isMiniaturized == false }
         let controller = EditorWindowController(image: image, onCopy: { [weak self] image in
             if ExportService.copy(image) {
                 self?.showToast("已复制到剪贴板，随处粘贴吧")
@@ -190,6 +189,9 @@ final class AppModel: ObservableObject {
             }
             return false
         })
+        controller.onClose = { [weak self, weak controller] in
+            self?.editors.removeAll { $0 === controller }
+        }
         editors.append(controller)
         controller.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)

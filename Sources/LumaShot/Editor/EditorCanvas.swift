@@ -120,7 +120,8 @@ final class AnnotationCanvasView: NSView, NSUserInterfaceValidations {
         while y < dirtyRect.maxY {
             var x = startX
             while x < dirtyRect.maxX {
-                context.fillEllipse(in: CGRect(x: x, y: y, width: 1.5, height: 1.5))
+                let dot = CGRect(x: x, y: y, width: 1.5, height: 1.5)
+                if !imageRect.contains(dot) { context.fillEllipse(in: dot) }
                 x += dotSpacing
             }
             y += dotSpacing

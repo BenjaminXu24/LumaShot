@@ -3,6 +3,23 @@ import XCTest
 @testable import LumaShot
 
 final class ServicesTests: XCTestCase {
+    @MainActor
+    func testThumbnailIsBoundedCachedAndInvalidatedOnDelete() async throws {
+        let directory = makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = CaptureStore(directory: directory)
+        let image = try makeImage(width: 1600, height: 800)
+        let item = try XCTUnwrap(store.add(image: image, mode: .region))
+        let result = await store.thumbnail(for: item)
+        let thumbnail = try XCTUnwrap(result)
+        XCTAssertEqual(thumbnail.size, NSSize(width: 600, height: 300))
+        let cached = await store.thumbnail(for: item)
+        XCTAssertTrue(thumbnail === cached)
+        store.delete(item)
+        let deleted = await store.thumbnail(for: item)
+        XCTAssertNil(deleted)
+    }
+
     func testCapturePersistenceKeepsNativePixelDimensions() async throws {
         try await MainActor.run {
             let directory = makeTemporaryDirectory()

@@ -7,21 +7,44 @@ struct CaptureThumbnail: View {
     @ObservedObject var store: CaptureStore
     var onRecognize: () -> Void
     @State private var hovered = false
+    @State private var thumbnail: NSImage?
+    @State private var failed = false
+
+    private func withImage(_ action: (NSImage) -> Void) {
+        guard let image = store.image(for: item) else {
+            model.showToast("无法读取截图，请检查原文件")
+            return
+        }
+        action(image)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { if let image = store.image(for: item) { model.openEditor(image) } } label: {
+            Button { withImage { model.openEditor($0) } } label: {
                 ZStack {
                     Palette.canvas
-                    if let image = store.thumbnail(for: item) {
+                    if let image = thumbnail {
                         Image(nsImage: image).resizable().scaledToFit().padding(10)
+                    } else if failed {
+                        Label("无法读取截图", systemImage: "photo.badge.exclamationmark")
+                            .foregroundStyle(Palette.muted)
                     }
-                    if hovered {
+                    if hovered && !failed {
                         Color.black.opacity(0.12)
                         Label("继续标注", systemImage: "pencil.tip").font(.system(size: 11, weight: .medium))
                             .padding(.horizontal, 12).padding(.vertical, 8).background(Palette.surface, in: Capsule())
                     }
                 }.frame(height: 135).clipped()
             }.buttonStyle(.plain)
+            .accessibilityLabel("打开标注，\(item.mode.title)，\(item.createdAt.formatted())")
+            .task(id: item.id) {
+                failed = false
+                thumbnail = nil
+                let result = await store.thumbnail(for: item)
+                guard !Task.isCancelled else { return }
+                thumbnail = result
+                failed = result == nil
+            }
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text(item.mode.title).font(.system(size: 11, weight: .semibold))
@@ -30,28 +53,28 @@ struct CaptureThumbnail: View {
                         Image(systemName: "text.viewfinder")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Palette.accentText)
-                            .frame(width: 22, height: 16)
+                            .frame(width: 26, height: 24)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("识别文字")
                     .accessibilityLabel("识别文字")
                     Menu {
-                        Button("打开标注") { if let image = store.image(for: item) { model.openEditor(image) } }
+                        Button("打开标注") { withImage { model.openEditor($0) } }
                         Button("识别文字") { onRecognize() }
                         Button("复制到剪贴板") {
-                            if let image = store.image(for: item), ExportService.copy(image) { model.showToast("已复制到剪贴板") }
+                            withImage { model.showToast(ExportService.copy($0) ? "已复制到剪贴板" : "复制失败，请重试") }
                         }
-                        Button("另存为…") { if let image = store.image(for: item) { _ = ExportService.save(image) } }
+                        Button("另存为…") { withImage { _ = ExportService.save($0) } }
                         Divider()
                         Button("从历史删除", role: .destructive) { store.delete(item) }
-                    } label: { Image(systemName: "ellipsis").frame(width: 15, height: 12) }.menuStyle(.borderlessButton).frame(width: 20)
+                    } label: { Image(systemName: "ellipsis").frame(width: 15, height: 12) }.menuStyle(.borderlessButton).frame(width: 24).accessibilityLabel("更多截图操作")
                 }
                 HStack {
                     Text(item.createdAt, format: .dateTime.month().day().hour().minute())
                     Spacer()
                     Text("\(item.pixelWidth) × \(item.pixelHeight)")
-                }.font(.system(size: 9)).foregroundStyle(Palette.muted)
+                }.font(.system(size: 11)).foregroundStyle(Palette.muted)
             }.padding(12)
         }.frame(maxWidth: .infinity).background(Palette.surface, in: RoundedRectangle(cornerRadius: 11))
             .clipShape(RoundedRectangle(cornerRadius: 11))
@@ -66,22 +89,34 @@ struct HistoryView: View {
     @StateObject private var ocrSession = OCRSession()
     @State private var filter: CaptureMode?
     @State private var clearConfirmation = false
-    private var filtered: [CaptureItem] {
-        store.items.filter { item in
-            (filter == nil || item.mode == filter) && (model.search.isEmpty || item.mode.title.localizedCaseInsensitiveContains(model.search) || item.filename.localizedCaseInsensitiveContains(model.search))
-        }
-    }
+    @FocusState private var searching: Bool
+
     var body: some View {
+        let query = model.search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filtered = store.items.filter { item in
+            (filter == nil || item.mode == filter) &&
+                (query.isEmpty || item.mode.title.localizedCaseInsensitiveContains(query) ||
+                 item.filename.localizedCaseInsensitiveContains(query))
+        }
         VStack(alignment: .leading, spacing: 23) {
             HStack(spacing: 10) {
                 HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
                     TextField("搜索截图类型或文件名", text: $model.search).textFieldStyle(.plain)
+                        .focused($searching)
+                        .onExitCommand {
+                            if model.search.isEmpty { searching = false } else { model.search = "" }
+                        }
+                    if !model.search.isEmpty {
+                        Button { model.search = ""; searching = true } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.muted)
+                        }.buttonStyle(.plain).accessibilityLabel("清除搜索")
+                    }
                 }.padding(10).frame(maxWidth: 290).background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.border))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(searching ? Palette.accent : Palette.border))
                 Spacer()
-                Button(action: model.revealHistory) { Image(systemName: "folder").help("在访达中打开") }.buttonStyle(.plain)
-                Button { clearConfirmation = true } label: { Image(systemName: "trash").help("清空历史") }.buttonStyle(.plain).disabled(store.items.isEmpty)
+                Button(action: model.revealHistory) { Label("在访达中打开", systemImage: "folder").labelStyle(.iconOnly).frame(width: 28, height: 28).help("在访达中打开") }.buttonStyle(.plain)
+                Button { clearConfirmation = true } label: { Label("清空全部历史", systemImage: "trash").labelStyle(.iconOnly).frame(width: 28, height: 28).help("清空全部历史，包括未显示的截图") }.buttonStyle(.plain).disabled(store.items.isEmpty)
             }
             HStack(spacing: 8) {
                 filterButton("全部", selected: filter == nil) { filter = nil }
@@ -92,10 +127,11 @@ struct HistoryView: View {
             if filtered.isEmpty {
                 VStack(spacing: 14) {
                     Image(systemName: "square.stack.3d.up").font(.system(size: 44, weight: .ultraLight)).foregroundStyle(Palette.accent.opacity(0.5))
-                    Text(store.items.isEmpty ? "这里即将装满你的灵感" : "没有找到相关截图").font(.system(size: 15, weight: .medium))
-                    Text(store.items.isEmpty ? "用 ⌃ ⇧ 1 开始你的第一张截图。" : "试试其他类型，或换个关键词。")
+                    Text(store.items.isEmpty ? "还没有截图" : "没有找到相关截图").font(.system(size: 15, weight: .medium))
+                    Text(store.items.isEmpty ? "用 ⌃ ⇧ 1 开始你的第一张截图。" : "试试其他类型或关键词。")
                         .font(.system(size: 11)).foregroundStyle(Palette.muted)
                     if store.items.isEmpty { Button("开始截图") { model.capture(.region) }.buttonStyle(.borderedProminent).padding(.top, 5) }
+                    else { Button("清除搜索和筛选") { model.search = ""; filter = nil } }
                 }.frame(maxWidth: .infinity).frame(height: 360)
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16))
             } else {
@@ -129,6 +165,6 @@ struct HistoryView: View {
                 .foregroundStyle(selected ? Palette.accentText : Palette.muted)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(selected ? Palette.accent.opacity(0.08) : .clear, in: Capsule())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

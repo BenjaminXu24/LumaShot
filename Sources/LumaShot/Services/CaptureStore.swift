@@ -54,7 +54,7 @@ final class CaptureStore: ObservableObject {
             try data.write(to: imageURL, options: .atomic)
             let updatedItems = Array(([item] + items).prefix(retentionLimit))
             try persist(updatedItems)
-            let removedItems = items.filter { old in !updatedItems.contains(where: { $0.id == old.id }) }
+            let removedItems = items.dropFirst(retentionLimit - 1)
             items = updatedItems
             for removed in removedItems {
                 thumbnailCache.removeObject(forKey: removed.id.uuidString as NSString)
@@ -72,20 +72,17 @@ final class CaptureStore: ObservableObject {
         return NSImage(contentsOf: directory.appendingPathComponent(item.filename))
     }
 
-    func thumbnail(for item: CaptureItem) -> NSImage? {
+    // One decoder per library limits peak memory while scrolling through Retina captures.
+    private let decoder = ThumbnailDecoder()
+
+    func thumbnail(for item: CaptureItem) async -> NSImage? {
+        guard !Task.isCancelled else { return nil }
         guard Self.isSafeFilename(item.filename) else { return nil }
         let cacheKey = item.id.uuidString as NSString
         if let cached = thumbnailCache.object(forKey: cacheKey) { return cached }
         let url = directory.appendingPathComponent(item.filename)
-        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 600,
-            kCGImageSourceShouldCacheImmediately: true
-        ]
-        guard let bitmap = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        guard let bitmap = await decoder.decode(url), !Task.isCancelled,
+              items.contains(item) else { return nil }
         let thumbnail = NSImage(cgImage: bitmap, size: NSSize(width: bitmap.width, height: bitmap.height))
         thumbnailCache.setObject(thumbnail, forKey: cacheKey, cost: bitmap.bytesPerRow * bitmap.height)
         return thumbnail
@@ -135,7 +132,7 @@ final class CaptureStore: ObservableObject {
                 }
                 .sorted { $0.createdAt > $1.createdAt }
             let retainedItems = Array(validItems.prefix(retentionLimit))
-            try persist(retainedItems)
+            if retainedItems != savedItems { try persist(retainedItems) }
             items = retainedItems
             for item in validItems.dropFirst(retentionLimit) {
                 try? fileManager.removeItem(at: directory.appendingPathComponent(item.filename))
@@ -156,6 +153,21 @@ final class CaptureStore: ObservableObject {
         !filename.isEmpty && filename == URL(fileURLWithPath: filename).lastPathComponent
             && filename.lowercased().hasSuffix(".png")
             && !filename.contains("/") && !filename.contains("\\")
+    }
+}
+
+private actor ThumbnailDecoder {
+    func decode(_ url: URL) -> CGImage? {
+        guard !Task.isCancelled else { return nil }
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 600,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 }
 
