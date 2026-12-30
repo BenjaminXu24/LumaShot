@@ -146,6 +146,8 @@ final class ScreenshotTranslationTests: XCTestCase {
         let body = try JSONDecoder().decode(DeepSeekTranslation.ChatBody.self, from: try XCTUnwrap(request.httpBody))
         XCTAssertTrue(body.messages[0].content.contains("Simplified Chinese"))
         XCTAssertTrue(body.messages[1].content.contains("\"id\":\"b0\""))
+        XCTAssertEqual(body.response_format?.type, "json_object")
+        XCTAssertEqual(request.timeoutInterval, DeepSeekTranslation.batchResourceTimeout)
         XCTAssertFalse(String(data: try XCTUnwrap(request.httpBody), encoding: .utf8)?.contains("unit-test-not-a-real-key") ?? true)
 
         let mapping = try DeepSeekTranslation.decodeBatchMapping(
@@ -194,8 +196,10 @@ final class ScreenshotTranslationTests: XCTestCase {
         try await waitUntil { session.appleRequest != nil }
         XCTAssertEqual(prepared, ["Hello"])
         XCTAssertEqual(session.appleRequest?.text, "Hello")
+        XCTAssertEqual(session.appleRequest?.batch.map(\.text), ["Hello"])
         XCTAssertEqual(session.phase, .translating(completed: 0, total: 1))
-        session.completeApple("你好")
+        let blockID = try XCTUnwrap(session.appleRequest?.batch.first?.id)
+        session.completeAppleBatch([blockID: "你好"])
         try await waitUntil { session.phase == .idle }
         XCTAssertNil(session.appleRequest)
     }
@@ -410,13 +414,23 @@ private struct RecordingApplePreparing: ScreenshotApplePreparing {
 }
 
 private final class BatchFallbackTransport: TranslationTransport, @unchecked Sendable {
-    var requests: [URLRequest] = []
+    private let lock = NSLock()
+    private var stored: [URLRequest] = []
+
+    var requests: [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
+    }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        requests.append(request)
+        lock.lock()
+        stored.append(request)
+        let count = stored.count
+        lock.unlock()
         let body = String(data: request.httpBody ?? Data(), encoding: .utf8) ?? ""
         let content: String
-        if requests.count == 1 {
+        if count == 1 {
             content = "not-a-mapping"
         } else if body.contains("Hello") {
             content = "你好"

@@ -9,6 +9,7 @@ enum AppleTranslationMessages {
     static let unavailable = "Apple 离线翻译需要 macOS 15 或更高版本。"
     static let failed = "Apple 离线翻译没有完成。可以改用 DeepSeek，或在“系统设置 → 通用 → 语言与地区 → 翻译语言”中下载语言。"
     static let empty = "没有得到译文。"
+    static let timedOut = "Apple 离线翻译超时。请再试一次，或改用 DeepSeek。"
 
     static func message(for prep: AppleTranslationPrep) -> String? {
         switch prep {
@@ -140,6 +141,7 @@ private struct AppleTranslationHost<Content: View>: View {
     @Binding var request: AppleTranslationRequest?
     var onSuccess: (String) -> Void
     var onFailure: (String) -> Void
+    var onBatchSuccess: (([String: String]) -> Void)?
     @ViewBuilder var content: () -> Content
     @State private var configuration: TranslationSession.Configuration?
     @State private var appliedSource: String?
@@ -154,16 +156,40 @@ private struct AppleTranslationHost<Content: View>: View {
             .translationTask(configuration) { session in
                 guard let request else { return }
                 let token = request.id
-                let text = request.text
                 do {
-                    let response = try await session.translate(text)
-                    let translated = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    await MainActor.run {
-                        guard self.request?.id == token else { return }
-                        if translated.isEmpty {
-                            onFailure(AppleTranslationMessages.empty)
-                        } else {
-                            onSuccess(translated)
+                    if request.batch.isEmpty {
+                        let response = try await session.translate(request.text)
+                        let translated = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        await MainActor.run {
+                            guard self.request?.id == token else { return }
+                            if translated.isEmpty {
+                                onFailure(AppleTranslationMessages.empty)
+                            } else {
+                                onSuccess(translated)
+                            }
+                        }
+                    } else {
+                        let items = request.batch.map {
+                            TranslationSession.Request(sourceText: $0.text, clientIdentifier: $0.id)
+                        }
+                        let responses = try await session.translations(from: items)
+                        var mapping: [String: String] = [:]
+                        for response in responses {
+                            let translated = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard let id = response.clientIdentifier, !translated.isEmpty else {
+                                throw NSError(domain: "LumaShot", code: 5)
+                            }
+                            mapping[id] = translated
+                        }
+                        await MainActor.run {
+                            guard self.request?.id == token else { return }
+                            if mapping.count != request.batch.count {
+                                onFailure(AppleTranslationMessages.empty)
+                            } else if let onBatchSuccess {
+                                onBatchSuccess(mapping)
+                            } else {
+                                onFailure(AppleTranslationMessages.failed)
+                            }
                         }
                     }
                 } catch {
@@ -217,12 +243,18 @@ struct AppleTranslationAttachment: ViewModifier {
     @Binding var request: AppleTranslationRequest?
     var onSuccess: (String) -> Void
     var onFailure: (String) -> Void
+    var onBatchSuccess: (([String: String]) -> Void)? = nil
 
     @ViewBuilder
     func body(content: Content) -> some View {
         #if canImport(Translation)
         if #available(macOS 15, *) {
-            AppleTranslationHost(request: $request, onSuccess: onSuccess, onFailure: onFailure) {
+            AppleTranslationHost(
+                request: $request,
+                onSuccess: onSuccess,
+                onFailure: onFailure,
+                onBatchSuccess: onBatchSuccess
+            ) {
                 content
             }
         } else {

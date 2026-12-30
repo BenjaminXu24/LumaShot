@@ -10,6 +10,10 @@
 - Native GIF export from a finished recording, using AVAssetImageGenerator and ImageIO. Default 12 fps and a 960 px longest side, with progress, cancel, and Finder/copy actions.
 - Native macOS region, window, and full-screen recording to H.264 MP4, with optional system audio and microphone, menu bar timer, and local save. Region and window recording reuse the frozen selection overlay.
 
+### Fixed
+
+- Online translation no longer waits through DeepSeek keep-alive empty lines for minutes. Each request has a hard deadline, timeouts do not fan out into serial retries, and screenshot OCR results are reused for the same image.
+
 ### Changed
 
 - Region selection now freezes each display, dims the freeze at 46% black, and shows the original pixels inside the selection. Size labels report Retina pixels. Region results are cropped from the freeze instead of capturing a second time.

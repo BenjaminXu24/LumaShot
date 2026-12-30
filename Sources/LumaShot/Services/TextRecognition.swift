@@ -140,29 +140,14 @@ enum ImageCrop {
 /// `automaticallyDetectsLanguage` stays off so the request does not substitute another language.
 struct VisionTextRecognizer: TextRecognizing {
     func recognize(_ image: CGImage) async throws -> String {
-        let supported = (try? VNRecognizeTextRequest.supportedRecognitionLanguages(
-            for: .accurate,
-            revision: VNRecognizeTextRequest.currentRevision
-        )) ?? []
-        let settings = TextRecognition.settings(supportedLanguages: supported)
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let request = VNRecognizeTextRequest()
-                request.recognitionLevel = .accurate
-                request.revision = VNRecognizeTextRequest.currentRevision
-                request.usesLanguageCorrection = settings.usesLanguageCorrection
-                request.automaticallyDetectsLanguage = settings.automaticallyDetectsLanguage
-                request.recognitionLanguages = settings.languages
-                let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
-                do {
-                    try handler.perform([request])
-                    let observations: [VNRecognizedTextObservation] = request.results ?? []
-                    continuation.resume(returning: TextRecognition.transcript(observations: observations))
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-        }
+        let settings = TextRecognition.settings(supportedLanguages: VisionLanguageSupport.accurate())
+        let lines = try await VisionLineCache.shared.lines(
+            image: image,
+            languages: settings.languages,
+            usesLanguageCorrection: settings.usesLanguageCorrection,
+            automaticallyDetectsLanguage: settings.automaticallyDetectsLanguage
+        )
+        return TextRecognition.transcript(lines)
     }
 }
 
@@ -183,12 +168,8 @@ struct VisionLineRecognizer: TextLineRecognizing {
     ]
 
     static func screenshot() -> VisionLineRecognizer {
-        let supported = (try? VNRecognizeTextRequest.supportedRecognitionLanguages(
-            for: .accurate,
-            revision: VNRecognizeTextRequest.currentRevision
-        )) ?? []
-        return VisionLineRecognizer(
-            languages: preferredScreenshotLanguages(supported: supported),
+        VisionLineRecognizer(
+            languages: preferredScreenshotLanguages(supported: VisionLanguageSupport.accurate()),
             usesLanguageCorrection: true,
             automaticallyDetectsLanguage: true
         )
@@ -211,6 +192,93 @@ struct VisionLineRecognizer: TextLineRecognizing {
     }
 
     func recognizeLines(_ image: CGImage) async throws -> [TextRecognition.RecognizedLine] {
+        try await VisionLineCache.shared.lines(
+            image: image,
+            languages: languages,
+            usesLanguageCorrection: usesLanguageCorrection,
+            automaticallyDetectsLanguage: automaticallyDetectsLanguage
+        )
+    }
+}
+
+enum VisionLanguageSupport {
+    private static let lock = NSLock()
+    private static var cachedAccurate: [String]?
+
+    static func accurate() -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cachedAccurate { return cachedAccurate }
+        let supported = (try? VNRecognizeTextRequest.supportedRecognitionLanguages(
+            for: .accurate,
+            revision: VNRecognizeTextRequest.currentRevision
+        )) ?? []
+        cachedAccurate = supported
+        return supported
+    }
+}
+
+/// Reuses Vision line results for the same bitmap and language profile so a second
+/// 识别文字 or 截图翻译 on an unchanged image does not pay for OCR again.
+final class VisionLineCache: @unchecked Sendable {
+    static let shared = VisionLineCache()
+    private let lock = NSLock()
+    private var entries: [(key: String, lines: [TextRecognition.RecognizedLine])] = []
+    private let limit = 6
+
+    func lines(
+        image: CGImage,
+        languages: [String],
+        usesLanguageCorrection: Bool,
+        automaticallyDetectsLanguage: Bool
+    ) async throws -> [TextRecognition.RecognizedLine] {
+        let key = Self.key(
+            image: image,
+            languages: languages,
+            usesLanguageCorrection: usesLanguageCorrection,
+            automaticallyDetectsLanguage: automaticallyDetectsLanguage
+        )
+        if let cached = cached(key) { return cached }
+        let recognized = try await Self.perform(
+            image: image,
+            languages: languages,
+            usesLanguageCorrection: usesLanguageCorrection,
+            automaticallyDetectsLanguage: automaticallyDetectsLanguage
+        )
+        store(recognized, for: key)
+        return recognized
+    }
+
+    func cached(_ key: String) -> [TextRecognition.RecognizedLine]? {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.first(where: { $0.key == key })?.lines
+    }
+
+    private func store(_ lines: [TextRecognition.RecognizedLine], for key: String) {
+        lock.lock()
+        entries.removeAll { $0.key == key }
+        entries.insert((key, lines), at: 0)
+        if entries.count > limit { entries.removeLast(entries.count - limit) }
+        lock.unlock()
+    }
+
+    static func key(
+        image: CGImage,
+        languages: [String],
+        usesLanguageCorrection: Bool,
+        automaticallyDetectsLanguage: Bool
+    ) -> String {
+        let pointer = UInt(bitPattern: Unmanaged.passUnretained(image).toOpaque())
+        return "\(pointer)-\(image.width)x\(image.height)-\(languages.joined(separator: ","))-\(usesLanguageCorrection)-\(automaticallyDetectsLanguage)"
+    }
+
+    private static func perform(
+        image: CGImage,
+        languages: [String],
+        usesLanguageCorrection: Bool,
+        automaticallyDetectsLanguage: Bool
+    ) async throws -> [TextRecognition.RecognizedLine] {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let request = VNRecognizeTextRequest()

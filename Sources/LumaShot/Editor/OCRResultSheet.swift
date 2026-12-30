@@ -202,6 +202,16 @@ struct OCRResultSheet: View {
                 .help("翻译识别出的文字 · ⌘T")
                 .accessibilityLabel("翻译")
                 .padding(.top, 12)
+                if translationSession.phase == .translating {
+                    Button("取消") { translationSession.cancelTranslation() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
+                        .background(Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
+                        .padding(.top, 12)
+                        .accessibilityLabel("取消翻译")
+                }
             }
             Text(selectedEngine == .apple ? "在这台 Mac 上翻译，不发送文字。" : "只会发送识别出的文字，不发送图片。")
                 .font(.system(size: 11))
@@ -256,7 +266,7 @@ struct OCRResultSheet: View {
                 } else if translationSession.phase == .translating {
                     VStack(spacing: 10) {
                         ProgressView()
-                        Text(selectedEngine == .apple ? "正在本机翻译…" : "正在发送文字…")
+                        Text(selectedEngine == .apple ? "正在本机翻译…" : "正在发送文字，超时会自动停止…")
                             .font(.system(size: 12))
                             .foregroundStyle(muted)
                     }

@@ -405,7 +405,8 @@ private struct ScreenshotTranslationPresenter: View {
             .modifier(AppleTranslationAttachment(
                 request: $session.appleRequest,
                 onSuccess: { session.completeApple($0) },
-                onFailure: { session.failApple($0) }
+                onFailure: { session.failApple($0) },
+                onBatchSuccess: { session.completeAppleBatch($0) }
             ))
             .alert("允许在线翻译？", isPresented: $session.showConsent) {
                 Button("允许并翻译") { session.grantConsentAndContinue() }

@@ -156,8 +156,11 @@ final class TranslationTests: XCTestCase {
         XCTAssertEqual(body.temperature, 0.2, accuracy: 0.0001)
         XCTAssertEqual(
             Set(object.keys),
-            ["model", "messages", "thinking", "reasoning_effort", "stream", "temperature"]
+            ["model", "messages", "thinking", "reasoning_effort", "stream", "temperature", "max_tokens"]
         )
+        XCTAssertEqual(body.max_tokens, DeepSeekTranslation.maxTokens(for: sourceText))
+        XCTAssertGreaterThanOrEqual(body.max_tokens, 256)
+        XCTAssertLessThanOrEqual(body.max_tokens, 4_096)
         XCTAssertFalse(raw.contains("image_url"))
         XCTAssertFalse(raw.contains("\"image\""))
         XCTAssertFalse(raw.contains(placeholderKey))
@@ -200,6 +203,7 @@ final class TranslationTests: XCTestCase {
             DeepSeekClientError.httpStatus(429),
             DeepSeekClientError.httpStatus(500),
             DeepSeekClientError.transport,
+            DeepSeekClientError.timedOut,
             DeepSeekClientError.emptyAPIKey
         ] {
             let message = DeepSeekTranslation.userMessage(for: error)
@@ -216,6 +220,11 @@ final class TranslationTests: XCTestCase {
         XCTAssertNil(configuration.httpCookieStorage)
         XCTAssertNil(configuration.urlCredentialStorage)
         XCTAssertEqual(configuration.requestCachePolicy, .reloadIgnoringLocalCacheData)
+        XCTAssertEqual(configuration.timeoutIntervalForRequest, DeepSeekTranslation.requestTimeout)
+        XCTAssertEqual(configuration.timeoutIntervalForResource, DeepSeekTranslation.batchResourceTimeout)
+        XCTAssertLessThanOrEqual(DeepSeekTranslation.resourceTimeout, 20)
+        XCTAssertLessThanOrEqual(DeepSeekTranslation.batchResourceTimeout, 30)
+        XCTAssertFalse(configuration.waitsForConnectivity)
     }
 
     func testEmptyAPIKeyDoesNotCallTheTransport() async {

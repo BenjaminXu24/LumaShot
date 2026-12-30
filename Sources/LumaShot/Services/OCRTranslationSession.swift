@@ -35,6 +35,7 @@ final class OCRTranslationSession: ObservableObject {
         get { tasks.task }
         set { tasks.task = newValue }
     }
+    private var appleTimeoutTask: Task<Void, Never>?
     private let secrets: DeepSeekCredential
     private let translator: DeepSeekTranslator
     private let defaults: UserDefaults
@@ -59,6 +60,8 @@ final class OCRTranslationSession: ObservableObject {
     func reset() {
         task?.cancel()
         task = nil
+        appleTimeoutTask?.cancel()
+        appleTimeoutTask = nil
         pending = nil
         appleRequest = nil
         translation = nil
@@ -136,8 +139,15 @@ final class OCRTranslationSession: ObservableObject {
         replayPending()
     }
 
+    func cancelTranslation() {
+        guard phase == .translating || appleRequest != nil else { return }
+        reset()
+    }
+
     func completeApple(_ translated: String) {
         guard appleRequest != nil else { return }
+        appleTimeoutTask?.cancel()
+        appleTimeoutTask = nil
         let cleaned = translated.trimmingCharacters(in: .whitespacesAndNewlines)
         appleRequest = nil
         guard !cleaned.isEmpty else {
@@ -151,6 +161,8 @@ final class OCRTranslationSession: ObservableObject {
 
     func failApple(_ message: String) {
         guard appleRequest != nil else { return }
+        appleTimeoutTask?.cancel()
+        appleTimeoutTask = nil
         appleRequest = nil
         translation = nil
         phase = .failed(message)
@@ -216,6 +228,16 @@ final class OCRTranslationSession: ObservableObject {
                 sourceIdentifier: pair.sourceIdentifier,
                 targetIdentifier: pair.targetIdentifier
             )
+            self.armAppleTimeout()
+        }
+    }
+
+    private func armAppleTimeout() {
+        appleTimeoutTask?.cancel()
+        appleTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(AppleTranslationDeadline.seconds * 1_000_000_000))
+            guard let self, !Task.isCancelled, self.appleRequest != nil else { return }
+            self.failApple(AppleTranslationMessages.timedOut)
         }
     }
 }
