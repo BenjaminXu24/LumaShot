@@ -13,6 +13,7 @@
 ### Fixed
 
 - Online translation no longer waits through DeepSeek keep-alive empty lines for minutes. Each request has a hard deadline, timeouts do not fan out into serial retries, and screenshot OCR results are reused for the same image.
+- First-run OCR on Retina and 5K screenshots no longer feeds every pixel to Vision. Oversized bitmaps are scaled uniformly, 识别文字 and 截图翻译 share one boxed result, and a large screenshot that returns no lines is retried in overlapping tiles. OCR cache keys use image content so a later screenshot of the same size cannot reuse another image's text.
 
 ### Changed
 

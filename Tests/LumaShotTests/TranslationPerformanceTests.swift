@@ -99,15 +99,38 @@ final class TranslationPerformanceTests: XCTestCase {
         XCTAssertLessThan(secondElapsed, max(40, firstElapsed * 0.35))
     }
 
+    func testOCRCacheDoesNotReuseAnotherImageOfTheSamePixelSize() async throws {
+        let first = try uiTextImage(
+            width: 1600,
+            height: 900,
+            fontSize: 36,
+            lines: ["Alpha invoice total is ready", "产品概览保持中文原文不变"]
+        )
+        let second = try uiTextImage(
+            width: 1600,
+            height: 900,
+            fontSize: 36,
+            lines: ["Bravo shipping label is ready", "请点击保存继续下一步"]
+        )
+        let recognizer = VisionLineRecognizer.screenshot()
+        let firstLines = try await recognizer.recognizeLines(first)
+        let secondLines = try await recognizer.recognizeLines(second)
+        let firstText = firstLines.map(\.text).joined(separator: "\n")
+        let secondText = secondLines.map(\.text).joined(separator: "\n")
+        XCTAssertTrue(firstText.contains("Alpha invoice"), firstText)
+        XCTAssertTrue(secondText.contains("Bravo shipping"), secondText)
+        XCTAssertFalse(secondText.contains("Alpha invoice"), secondText)
+        XCTAssertNotEqual(VisionLineCache.fingerprint(first), VisionLineCache.fingerprint(second))
+    }
+
     func testRetinaOCRAndLocalScreenshotPipelineStayInteractive() async throws {
         _ = try await VisionTextRecognizer().recognize(try retinaTextImage(width: 640, height: 240, lines: 2))
         let image = try retinaTextImage(width: 3024, height: 1964, lines: 16)
         let ocrStart = CFAbsoluteTimeGetCurrent()
         let text = try await VisionTextRecognizer().recognize(image)
         let ocrElapsed = (CFAbsoluteTimeGetCurrent() - ocrStart) * 1000
-        let lineImage = try retinaTextImage(width: 3024, height: 1964, lines: 16)
         let lineStart = CFAbsoluteTimeGetCurrent()
-        let lines = try await VisionLineRecognizer.screenshot().recognizeLines(lineImage)
+        let lines = try await VisionLineRecognizer.screenshot().recognizeLines(image)
         let lineElapsed = (CFAbsoluteTimeGetCurrent() - lineStart) * 1000
         let grouped = ScreenshotTranslationOCR.blocks(from: lines)
         var overlays = grouped.translatable
@@ -116,7 +139,7 @@ final class TranslationPerformanceTests: XCTestCase {
         }
         let renderStart = CFAbsoluteTimeGetCurrent()
         let rendered = ScreenshotTranslationRenderer.render(
-            image: lineImage,
+            image: image,
             overlays: overlays,
             protectedChinese: grouped.keptChinese.map(\.boundingBox)
         )
@@ -124,10 +147,126 @@ final class TranslationPerformanceTests: XCTestCase {
         print(String(format: "PERF retina.pipeline 3024x1964 ocr=%.1f ms lines=%.1f ms render=%.1f ms ocrChars=%d blocks=%d",
                      ocrElapsed, lineElapsed, renderElapsed, text.count, overlays.count))
         XCTAssertFalse(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        XCTAssertGreaterThan(text.count, 200)
+        XCTAssertGreaterThanOrEqual(lines.count, 10)
+        XCTAssertEqual(text, TextRecognition.transcript(lines))
         XCTAssertNotNil(rendered)
         XCTAssertLessThan(ocrElapsed, 4_000)
-        XCTAssertLessThan(lineElapsed, 4_000)
+        XCTAssertLessThan(lineElapsed, 40, "Screenshot translation should reuse the boxed OCR already produced for 识别文字")
         XCTAssertLessThan(renderElapsed, 1_500)
+    }
+
+    func testDownscaledRetinaOCRKeepsChineseEnglishAndNormalizedBoxes() async throws {
+        let samples = [
+            "Weekly summary for the design review",
+            "Invite teammates to review the latest draft",
+            "产品概览保持中文原文不变",
+            "Get started with the workspace today"
+        ]
+        for (width, height, font) in [(3024, 1964, CGFloat(24)), (5120, 2880, CGFloat(24))] {
+            let image = try uiTextImage(width: width, height: height, fontSize: font, lines: samples)
+            let prepared = OCRImagePrep.imageForVision(image)
+            XCTAssertLessThanOrEqual(prepared.width * prepared.height, OCRImagePrep.maxPixelCount + 8_000)
+            XCTAssertLessThanOrEqual(max(prepared.width, prepared.height), OCRImagePrep.maxLongSide)
+            XCTAssertEqual(
+                Double(prepared.width) / Double(prepared.height),
+                Double(image.width) / Double(image.height),
+                accuracy: 0.01
+            )
+            let lines = try await VisionLineRecognizer.screenshot().recognizeLines(image)
+            try assertRecognized(samples, in: lines, image: image, label: "\(width)x\(height)")
+            print(String(format: "PERF ocr.accuracy %dx%d prepared=%dx%d lines=%d",
+                         width, height, prepared.width, prepared.height, lines.count))
+        }
+    }
+
+    func testSparseLargeScreenshotOCRRecoversCornerTextAndBoxes() async throws {
+        let samples = [
+            "Weekly summary for the design review",
+            "Invite teammates to review the latest draft",
+            "产品概览保持中文原文不变",
+            "Get started with the workspace today"
+        ]
+        for (width, height, font) in [(3024, 1964, CGFloat(16)), (5120, 2880, CGFloat(28))] {
+            let image = try uiTextImage(width: width, height: height, fontSize: font, lines: samples)
+            let lines = try await VisionLineRecognizer.screenshot().recognizeLines(image)
+            try assertRecognized(samples, in: lines, image: image, label: "sparse \(width)x\(height)")
+            let textBand = CGRect(x: 0, y: 0, width: image.width, height: min(image.height, 420))
+            for line in lines {
+                let pixel = ScreenshotTranslationGeometry.pixelRect(
+                    visionBox: line.boundingBox,
+                    imageWidth: image.width,
+                    imageHeight: image.height
+                )
+                XCTAssertTrue(textBand.insetBy(dx: -24, dy: -24).intersects(pixel),
+                              "\(width)x\(height) box \(pixel) drifted away from the drawn text")
+            }
+        }
+    }
+
+    func testTileFallbackMapsVisionBoxesBackToTheFullImage() {
+        let imageWidth = 2560
+        let imageHeight = 1440
+        let tiles = OCRTileFallback.tiles(width: imageWidth, height: imageHeight)
+        XCTAssertGreaterThan(tiles.count, 1)
+        XCTAssertEqual(tiles.first, CGRect(x: 0, y: 0, width: 1400, height: 1400))
+        let tile = CGRect(x: 1304, y: 0, width: 1256, height: 1400)
+        let local = CGRect(x: 0.10, y: 0.20, width: 0.30, height: 0.10)
+        let mapped = OCRTileFallback.map(visionBox: local, tile: tile, imageWidth: imageWidth, imageHeight: imageHeight)
+        let full = OCRTileFallback.map(
+            visionBox: local,
+            tile: CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight),
+            imageWidth: imageWidth,
+            imageHeight: imageHeight
+        )
+        XCTAssertEqual(full.origin.x, local.origin.x, accuracy: 0.0001)
+        XCTAssertEqual(full.origin.y, local.origin.y, accuracy: 0.0001)
+        XCTAssertEqual(full.width, local.width, accuracy: 0.0001)
+        XCTAssertEqual(full.height, local.height, accuracy: 0.0001)
+        let pixel = ScreenshotTranslationGeometry.pixelRect(
+            visionBox: mapped,
+            imageWidth: imageWidth,
+            imageHeight: imageHeight
+        )
+        XCTAssertEqual(pixel.origin.x, tile.minX + local.minX * tile.width, accuracy: 0.5)
+        XCTAssertEqual(pixel.width, local.width * tile.width, accuracy: 0.5)
+        XCTAssertEqual(pixel.height, local.height * tile.height, accuracy: 0.5)
+        let merged = OCRTileFallback.merge([
+            TextRecognition.RecognizedLine(text: "产品概览", boundingBox: CGRect(x: 0.10, y: 0.70, width: 0.20, height: 0.05)),
+            TextRecognition.RecognizedLine(text: "产品概览", boundingBox: CGRect(x: 0.11, y: 0.70, width: 0.20, height: 0.05)),
+            TextRecognition.RecognizedLine(text: "Get started", boundingBox: CGRect(x: 0.10, y: 0.40, width: 0.18, height: 0.05))
+        ])
+        XCTAssertEqual(merged.map(\.text), ["产品概览", "Get started"])
+    }
+
+    private func assertRecognized(
+        _ samples: [String],
+        in lines: [TextRecognition.RecognizedLine],
+        image: CGImage,
+        label: String
+    ) throws {
+        let joined = lines.map(\.text).joined(separator: "\n")
+        for sample in samples {
+            XCTAssertTrue(joined.contains(sample), "\(label) missed \(sample). OCR=\(joined)")
+        }
+        XCTAssertFalse(lines.isEmpty, "\(label) returned no lines")
+        for line in lines {
+            XCTAssertGreaterThanOrEqual(line.boundingBox.minX, -0.01)
+            XCTAssertGreaterThanOrEqual(line.boundingBox.minY, -0.01)
+            XCTAssertLessThanOrEqual(line.boundingBox.maxX, 1.01)
+            XCTAssertLessThanOrEqual(line.boundingBox.maxY, 1.01)
+            let pixel = ScreenshotTranslationGeometry.pixelRect(
+                visionBox: line.boundingBox,
+                imageWidth: image.width,
+                imageHeight: image.height
+            )
+            XCTAssertGreaterThan(pixel.width, 8)
+            XCTAssertGreaterThan(pixel.height, 8)
+            XCTAssertTrue(
+                CGRect(x: 0, y: 0, width: image.width, height: image.height).insetBy(dx: -2, dy: -2).contains(pixel),
+                "\(label) box \(pixel) left the original \(image.width)x\(image.height) bitmap"
+            )
+        }
     }
 
     func testFiveKScreenshotOCRBudget() async throws {
@@ -137,8 +276,35 @@ final class TranslationPerformanceTests: XCTestCase {
         let lines = try await VisionLineRecognizer.screenshot().recognizeLines(image)
         let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
         print(String(format: "PERF ocr.5k 5120x2880 uncached=%.1f ms lines=%d", elapsed, lines.count))
-        XCTAssertFalse(lines.isEmpty)
+        XCTAssertGreaterThanOrEqual(lines.count, 12)
         XCTAssertLessThan(elapsed, 4_000)
+    }
+
+    private func uiTextImage(width: Int, height: Int, fontSize: CGFloat, lines: [String]) throws -> CGImage {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(NSColor.white.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        let font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        for (index, text) in lines.enumerated() {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+                .font: font, .foregroundColor: NSColor.black
+            ]))
+            let y = 48 + CGFloat(index) * (fontSize + 16)
+            context.saveGState()
+            context.translateBy(x: 48, y: y + font.ascender)
+            context.scaleBy(x: 1, y: -1)
+            context.textMatrix = .identity
+            context.textPosition = .zero
+            CTLineDraw(line, context)
+            context.restoreGState()
+        }
+        return try XCTUnwrap(context.makeImage())
     }
 
     private func retinaTextImage(width: Int, height: Int, lines: Int) throws -> CGImage {
