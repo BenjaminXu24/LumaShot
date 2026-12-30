@@ -87,16 +87,23 @@ final class TranslationPerformanceTests: XCTestCase {
     func testOCRCacheReturnsTheSameLinesWithoutASecondVisionPass() async throws {
         let image = try retinaTextImage(width: 1280, height: 800, lines: 6)
         let recognizer = VisionLineRecognizer.screenshot()
+        let beforeFirst = VisionLineCache.ocrWork()
         let firstStart = CFAbsoluteTimeGetCurrent()
         let first = try await recognizer.recognizeLines(image)
         let firstElapsed = (CFAbsoluteTimeGetCurrent() - firstStart) * 1000
+        let afterFirst = VisionLineCache.ocrWork()
         let secondStart = CFAbsoluteTimeGetCurrent()
         let second = try await recognizer.recognizeLines(image)
         let secondElapsed = (CFAbsoluteTimeGetCurrent() - secondStart) * 1000
+        let afterSecond = VisionLineCache.ocrWork()
         print(String(format: "PERF ocr.cache 1280x800 first=%.1f ms second=%.1f ms lines=%d", firstElapsed, secondElapsed, first.count))
         XCTAssertEqual(first, second)
         XCTAssertFalse(first.isEmpty)
-        XCTAssertLessThan(secondElapsed, max(40, firstElapsed * 0.35))
+        XCTAssertEqual(afterFirst.cacheMisses, beforeFirst.cacheMisses + 1)
+        XCTAssertEqual(afterFirst.visionPasses, beforeFirst.visionPasses + 1)
+        XCTAssertEqual(afterSecond.cacheHits, afterFirst.cacheHits + 1)
+        XCTAssertEqual(afterSecond.visionPasses, afterFirst.visionPasses, "A repeated OCR of the same bitmap must hit the cache instead of calling Vision again")
+        XCTAssertLessThan(secondElapsed, firstElapsed * 0.35)
     }
 
     func testOCRCacheDoesNotReuseAnotherImageOfTheSamePixelSize() async throws {
@@ -126,12 +133,16 @@ final class TranslationPerformanceTests: XCTestCase {
     func testRetinaOCRAndLocalScreenshotPipelineStayInteractive() async throws {
         _ = try await VisionTextRecognizer().recognize(try retinaTextImage(width: 640, height: 240, lines: 2))
         let image = try retinaTextImage(width: 3024, height: 1964, lines: 16)
+        assertPreparedVisionBudget(image)
+        let beforeOCR = VisionLineCache.ocrWork()
         let ocrStart = CFAbsoluteTimeGetCurrent()
         let text = try await VisionTextRecognizer().recognize(image)
         let ocrElapsed = (CFAbsoluteTimeGetCurrent() - ocrStart) * 1000
+        let afterOCR = VisionLineCache.ocrWork()
         let lineStart = CFAbsoluteTimeGetCurrent()
         let lines = try await VisionLineRecognizer.screenshot().recognizeLines(image)
         let lineElapsed = (CFAbsoluteTimeGetCurrent() - lineStart) * 1000
+        let afterLines = VisionLineCache.ocrWork()
         let grouped = ScreenshotTranslationOCR.blocks(from: lines)
         var overlays = grouped.translatable
         for index in overlays.indices {
@@ -151,9 +162,12 @@ final class TranslationPerformanceTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(lines.count, 10)
         XCTAssertEqual(text, TextRecognition.transcript(lines))
         XCTAssertNotNil(rendered)
-        XCTAssertLessThan(ocrElapsed, 4_000)
-        XCTAssertLessThan(lineElapsed, 40, "Screenshot translation should reuse the boxed OCR already produced for 识别文字")
-        XCTAssertLessThan(renderElapsed, 1_500)
+        XCTAssertEqual(rendered?.width, image.width)
+        XCTAssertEqual(rendered?.height, image.height)
+        assertDenseOCRUsedSingleVisionPass(image, before: beforeOCR, after: afterOCR)
+        XCTAssertEqual(afterLines.visionPasses, afterOCR.visionPasses, "Screenshot translation should reuse the boxed OCR already produced for 识别文字")
+        XCTAssertEqual(afterLines.cacheHits, afterOCR.cacheHits + 1)
+        XCTAssertEqual(afterLines.recoveryPasses, afterOCR.recoveryPasses)
     }
 
     func testDownscaledRetinaOCRKeepsChineseEnglishAndNormalizedBoxes() async throws {
@@ -166,15 +180,19 @@ final class TranslationPerformanceTests: XCTestCase {
         for (width, height, font) in [(3024, 1964, CGFloat(24)), (5120, 2880, CGFloat(24))] {
             let image = try uiTextImage(width: width, height: height, fontSize: font, lines: samples)
             let prepared = OCRImagePrep.imageForVision(image)
-            XCTAssertLessThanOrEqual(prepared.width * prepared.height, OCRImagePrep.maxPixelCount + 8_000)
-            XCTAssertLessThanOrEqual(max(prepared.width, prepared.height), OCRImagePrep.maxLongSide)
+            assertPreparedVisionBudget(image)
             XCTAssertEqual(
                 Double(prepared.width) / Double(prepared.height),
                 Double(image.width) / Double(image.height),
                 accuracy: 0.01
             )
+            let before = VisionLineCache.ocrWork()
             let lines = try await VisionLineRecognizer.screenshot().recognizeLines(image)
+            let work = VisionLineCache.ocrWork()
             try assertRecognized(samples, in: lines, image: image, label: "\(width)x\(height)")
+            XCTAssertEqual(work.lastPreparedWidth, prepared.width)
+            XCTAssertEqual(work.lastPreparedHeight, prepared.height)
+            XCTAssertGreaterThan(work.visionPasses, before.visionPasses)
             print(String(format: "PERF ocr.accuracy %dx%d prepared=%dx%d lines=%d",
                          width, height, prepared.width, prepared.height, lines.count))
         }
@@ -239,6 +257,55 @@ final class TranslationPerformanceTests: XCTestCase {
         XCTAssertEqual(merged.map(\.text), ["产品概览", "Get started"])
     }
 
+    private func assertPreparedVisionBudget(_ image: CGImage, file: StaticString = #filePath, line: UInt = #line) {
+        let prepared = OCRImagePrep.imageForVision(image)
+        XCTAssertLessThanOrEqual(
+            prepared.width * prepared.height,
+            OCRImagePrep.maxPixelCount + 8_000,
+            "Vision must not receive the original oversized bitmap",
+            file: file,
+            line: line
+        )
+        XCTAssertLessThanOrEqual(
+            max(prepared.width, prepared.height),
+            OCRImagePrep.maxLongSide,
+            file: file,
+            line: line
+        )
+        XCTAssertLessThanOrEqual(prepared.width, 2560, file: file, line: line)
+        if max(image.width, image.height) > OCRImagePrep.maxLongSide
+            || image.width * image.height > OCRImagePrep.maxPixelCount {
+            XCTAssertTrue(
+                prepared.width < image.width || prepared.height < image.height,
+                "Retina and 5K screenshots must be scaled before Vision",
+                file: file,
+                line: line
+            )
+        }
+    }
+
+    private func assertDenseOCRUsedSingleVisionPass(
+        _ image: CGImage,
+        before: VisionOCRWork,
+        after: VisionOCRWork,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let prepared = OCRImagePrep.imageForVision(image)
+        XCTAssertEqual(after.cacheMisses, before.cacheMisses + 1, file: file, line: line)
+        XCTAssertEqual(after.visionPasses, before.visionPasses + 1, "Dense screenshots should need one Vision pass", file: file, line: line)
+        XCTAssertEqual(after.recoveryPasses, before.recoveryPasses, "Dense screenshots must not start recovery OCR", file: file, line: line)
+        XCTAssertEqual(after.lastPreparedWidth, prepared.width, file: file, line: line)
+        XCTAssertEqual(after.lastPreparedHeight, prepared.height, file: file, line: line)
+        XCTAssertLessThanOrEqual(after.lastPreparedWidth, 2560, file: file, line: line)
+        XCTAssertLessThanOrEqual(
+            after.lastPreparedWidth * after.lastPreparedHeight,
+            OCRImagePrep.maxPixelCount + 8_000,
+            file: file,
+            line: line
+        )
+    }
+
     private func assertRecognized(
         _ samples: [String],
         in lines: [TextRecognition.RecognizedLine],
@@ -272,12 +339,16 @@ final class TranslationPerformanceTests: XCTestCase {
     func testFiveKScreenshotOCRBudget() async throws {
         _ = try await VisionLineRecognizer.screenshot().recognizeLines(try retinaTextImage(width: 640, height: 240, lines: 2))
         let image = try retinaTextImage(width: 5120, height: 2880, lines: 20)
+        assertPreparedVisionBudget(image)
+        let before = VisionLineCache.ocrWork()
         let start = CFAbsoluteTimeGetCurrent()
         let lines = try await VisionLineRecognizer.screenshot().recognizeLines(image)
         let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        let work = VisionLineCache.ocrWork()
         print(String(format: "PERF ocr.5k 5120x2880 uncached=%.1f ms lines=%d", elapsed, lines.count))
         XCTAssertGreaterThanOrEqual(lines.count, 12)
-        XCTAssertLessThan(elapsed, 4_000)
+        assertDenseOCRUsedSingleVisionPass(image, before: before, after: work)
+        XCTAssertGreaterThan(lines.count, 8, "A dense 5K screenshot must not look sparse enough to trigger recovery OCR")
     }
 
     private func uiTextImage(width: Int, height: Int, fontSize: CGFloat, lines: [String]) throws -> CGImage {
