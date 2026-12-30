@@ -38,7 +38,7 @@ final class GlobalHotKeyManager {
             &eventHandler
         )
         guard handlerStatus == noErr else {
-            return ["无法启用全局快捷键（错误 \(handlerStatus)），仍可使用菜单栏截图。"]
+            return ["无法启用全局快捷键（错误 \(handlerStatus)），仍可从主窗口截图。"]
         }
 
         let bindings: [(UInt32, UInt32, String)] = [

@@ -26,7 +26,7 @@ To build on another Windows PC, follow the [Windows source build instructions](W
 
 - **Capture your way:** region, window, display, and scrolling screenshots.
 - **Record the screen:** region, window, and display recording to local H.264 MP4, with optional system audio and microphone.
-- **Always available:** global keyboard shortcuts and a menu bar entry.
+- **Always available:** global keyboard shortcuts and an optional menu bar entry.
 - **Long screenshots:** automatic downward scrolling or manual frame stitching, overlap matching, and common fixed-header/footer handling.
 - **Simple annotations:** arrows, rectangles, ellipses, pen, text, numbered markers, and mosaic; select and move annotations, change colors and line widths, undo/redo, zoom, and pan.
 - **Copy or save:** clipboard export and native PNG/JPEG save dialogs, preserving original Retina pixels.
@@ -69,7 +69,7 @@ The original `LumaShot-v0.1.0-macOS-universal.zip` and its `SHA256SUMS.txt` rema
 | Display | Control + Shift + 3 | Capture the display under the pointer |
 | Scrolling | Control + Shift + 4 | Select content, then scroll automatically or add frames manually |
 
-Press **Esc** or right-click to cancel region/window selection. Closing the main window leaves the app available in the menu bar; use **Command + Q** or the menu bar's Quit entry to exit.
+Press **Esc** or right-click to cancel region/window selection. Global shortcuts remain active after closing the window. Dock and menu bar icons are hidden by default. Reopen LumaShot from Applications and go to Settings → Appearance to enable either icon or quit while both are hidden.
 
 For scrolling captures, select the scrolling content and avoid stationary sidebars or video. Adjacent frames need overlap. In manual mode, scroll approximately half a viewport and choose **添加当前屏 / Add current frame**, then **完成 / Finish**. Automatic mode pauses at the bottom. If alignment fails, the app keeps the existing result and asks you to scroll back slightly before retrying.
 

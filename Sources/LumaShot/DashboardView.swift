@@ -90,7 +90,7 @@ struct DashboardView: View {
                     Circle().fill(Color(red: 0.27, green: 0.7, blue: 0.51)).frame(width: 6, height: 6)
                     Text("随时待命，轻按即截").font(.system(size: 11, weight: .medium))
                 }
-                Text("应用关闭窗口后，仍可通过\n菜单栏或快捷键唤起。")
+                Text("关闭窗口后，仍可通过\n快捷键截图。")
                     .font(.system(size: 11)).foregroundStyle(Palette.muted).lineSpacing(4)
                 HStack(spacing: 4) { KeyCap(text: "⌃"); KeyCap(text: "⇧"); KeyCap(text: "1") }
             }

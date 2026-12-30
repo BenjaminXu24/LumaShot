@@ -27,6 +27,30 @@ final class AppModel: ObservableObject {
     @Published var captureDelay = UserDefaults.standard.integer(forKey: "captureDelay") {
         didSet { UserDefaults.standard.set(captureDelay, forKey: "captureDelay") }
     }
+    @Published private(set) var showDockIcon = UserDefaults.standard.bool(forKey: "showDockIcon")
+    @Published var showMenuIcon = UserDefaults.standard.bool(forKey: "showMenuIcon") {
+        didSet {
+            UserDefaults.standard.set(showMenuIcon, forKey: "showMenuIcon")
+            onMenuIconChange?(showMenuIcon)
+        }
+    }
+    var onMenuIconChange: ((Bool) -> Void)?
+
+    func setDockIcon(_ visible: Bool) {
+        guard NSApp.setActivationPolicy(visible ? .regular : .accessory) else {
+            showDockIcon = NSApp.activationPolicy() == .regular
+            showToast("无法更改程序坞图标，请重试")
+            return
+        }
+        showDockIcon = visible
+        UserDefaults.standard.set(visible, forKey: "showDockIcon")
+        // Switching to accessory can hide the app's windows.
+        if let window = mainWindow {
+            window.canHide = visible
+            showMainWindow()
+        }
+    }
+
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published var appearancePreference = AppearanceStore.load() {
         didSet {

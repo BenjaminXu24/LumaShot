@@ -7,7 +7,7 @@ struct LumaShotMain {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        app.setActivationPolicy(.regular)
+        delegate.model.setDockIcon(delegate.model.showDockIcon)
         withExtendedLifetime(delegate) { app.run() }
     }
 }
@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let content = DashboardView(model: model, store: model.store)
         let hosting = NSHostingView(rootView: content)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1170, height: 850), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.canHide = model.showDockIcon
         window.title = "拾光截图 · LumaShot"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -48,7 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else if let gifIndex = CommandLine.arguments.firstIndex(of: "--export-gif"), CommandLine.arguments.count > gifIndex + 2 {
             Task { await runGIFExport(from: CommandLine.arguments[gifIndex + 1], to: CommandLine.arguments[gifIndex + 2]) }
         } else {
-            installStatusItem()
+            setMenuIcon(model.showMenuIcon)
+            model.onMenuIconChange = { [weak self] in self?.setMenuIcon($0) }
             model.onRecordingChromeChange = { [weak self] in self?.refreshStatusItem() }
             model.start()
         }
@@ -144,7 +146,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return item
     }
 
-    private func installStatusItem() {
+    private func setMenuIcon(_ visible: Bool) {
+        if !visible {
+            if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
+            statusItem = nil
+            return
+        }
+        guard statusItem == nil else { return }
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         status.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "拾光截图")
         let menu = NSMenu()

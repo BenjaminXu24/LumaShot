@@ -28,6 +28,23 @@ struct SettingsContent: View {
                     .frame(width: 228)
                     .accessibilityLabel("外观模式")
                 }
+                Divider().opacity(0.45)
+                settingRow("在程序坞显示", subtitle: "关闭后，拾光截图也会从 ⌘ Tab 切换器中隐藏。") {
+                    Toggle("在程序坞显示", isOn: Binding(get: { model.showDockIcon }, set: model.setDockIcon))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
+                Divider().opacity(0.45)
+                settingRow("在菜单栏显示", subtitle: "从菜单栏截图、录屏或打开主窗口。") {
+                    Toggle("在菜单栏显示", isOn: $model.showMenuIcon)
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
+                if !model.showDockIcon && !model.showMenuIcon {
+                    Divider().opacity(0.45)
+                    settingRow("关闭窗口后仍可用快捷键截图", subtitle: "要回到这里，请从「应用程序」重新打开拾光截图。") {
+                        Button("退出拾光截图") { NSApp.terminate(nil) }
+                            .controlSize(.small)
+                    }
+                }
             }
             settingsGroup("截图体验", symbol: "sparkles") {
                 settingRow("截图后自动复制", subtitle: "打开标注编辑器的同时，将原始截图复制到剪贴板") {
@@ -44,7 +61,7 @@ struct SettingsContent: View {
                     }.labelsHidden().frame(width: 130)
                 }
                 Divider().opacity(0.45)
-                settingRow("登录时启动", subtitle: "开机后，在菜单栏静候你的下一次灵感") {
+                settingRow("登录时启动", subtitle: "登录 Mac 后自动启动拾光截图") {
                     Toggle("", isOn: Binding(get: { model.launchAtLogin }, set: model.setLogin)).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
             }
