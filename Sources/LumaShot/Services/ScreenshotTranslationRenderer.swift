@@ -61,7 +61,11 @@ enum ScreenshotTranslationSampler {
         guard let buffer = ScreenshotTranslationPixels(image) else {
             return ScreenshotTranslationSwatch(red: 1, green: 1, blue: 1)
         }
-        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        return backgroundColor(in: buffer, pixelRect: pixelRect)
+    }
+
+    static func backgroundColor(in buffer: ScreenshotTranslationPixels, pixelRect: CGRect) -> ScreenshotTranslationSwatch {
+        let bounds = CGRect(x: 0, y: 0, width: buffer.width, height: buffer.height)
         let box = pixelRect.integral.intersection(bounds)
         guard box.width >= 1, box.height >= 1 else {
             return ScreenshotTranslationSwatch(red: 1, green: 1, blue: 1)
@@ -131,6 +135,7 @@ enum ScreenshotTranslationRenderer {
         let protected = protectedChinese.map {
             ScreenshotTranslationGeometry.pixelRect(visionBox: $0, imageWidth: image.width, imageHeight: image.height)
         }
+        let pixels = ScreenshotTranslationPixels(image)
 
         for overlay in overlays {
             guard let translated = overlay.translatedText?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -144,6 +149,7 @@ enum ScreenshotTranslationRenderer {
                 text: translated,
                 pixelRect: pixel,
                 source: image,
+                pixels: pixels,
                 protected: protected,
                 in: context
             )
@@ -155,6 +161,7 @@ enum ScreenshotTranslationRenderer {
         text: String,
         pixelRect: CGRect,
         source: CGImage,
+        pixels: ScreenshotTranslationPixels?,
         protected: [CGRect],
         in context: CGContext
     ) {
@@ -167,7 +174,12 @@ enum ScreenshotTranslationRenderer {
         }
         guard cover.width >= 2, cover.height >= 2 else { return }
 
-        let background = ScreenshotTranslationSampler.backgroundColor(in: source, pixelRect: pixelRect)
+        let background: ScreenshotTranslationSwatch
+        if let pixels {
+            background = ScreenshotTranslationSampler.backgroundColor(in: pixels, pixelRect: pixelRect)
+        } else {
+            background = ScreenshotTranslationSampler.backgroundColor(in: source, pixelRect: pixelRect)
+        }
         let foreground = ScreenshotTranslationContrast.foreground(on: background)
         let radius = min(8, min(cover.width, cover.height) / 4)
         context.saveGState()
@@ -201,15 +213,26 @@ enum ScreenshotTranslationRenderer {
 
     private static func drawFittedText(_ text: String, in rect: CGRect, color: NSColor, context: CGContext) {
         guard rect.width >= 4, rect.height >= 4 else { return }
-        var size = min(max(rect.height * 0.72, 10), 42)
+        let maximum = min(max(rect.height * 0.72, 10), 42)
         let minimum: CGFloat = 9
-        var chosen = size
-        var frame = textFrame(text, size: chosen, in: rect, color: color)
-        while size >= minimum, frame == nil {
-            size -= 0.5
-            chosen = max(size, minimum)
-            frame = textFrame(text, size: chosen, in: rect, color: color)
-            if size <= minimum { break }
+        var frame = textFrame(text, size: maximum, in: rect, color: color)
+        if frame == nil {
+            var low = minimum
+            var high = maximum
+            var best: CTFrame?
+            if let minimumFrame = textFrame(text, size: minimum, in: rect, color: color) {
+                best = minimumFrame
+                while high - low > 0.4 {
+                    let mid = (low + high) / 2
+                    if let candidate = textFrame(text, size: mid, in: rect, color: color) {
+                        best = candidate
+                        low = mid
+                    } else {
+                        high = mid
+                    }
+                }
+            }
+            frame = best
         }
         context.saveGState()
         context.textMatrix = .identity

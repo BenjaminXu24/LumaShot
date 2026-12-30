@@ -10,12 +10,18 @@
 - Native GIF export from a finished recording, using AVAssetImageGenerator and ImageIO. Default 12 fps and a 960 px longest side, with progress, cancel, and Finder/copy actions.
 - Native macOS region, window, and full-screen recording to H.264 MP4, with optional system audio and microphone, menu bar timer, and local save. Region and window recording reuse the frozen selection overlay.
 
+### Fixed
+
+- Online translation no longer waits through DeepSeek keep-alive empty lines for minutes. Each request has a hard deadline, timeouts do not fan out into serial retries, and screenshot OCR results are reused for the same image.
+- First-run OCR on Retina and 5K screenshots no longer feeds every pixel to Vision. Oversized bitmaps are scaled uniformly, 识别文字 and 截图翻译 share one boxed result, and a large screenshot that returns no lines is retried in overlapping tiles. OCR cache keys sample image content so a later screenshot of the same size cannot reuse another image's text, without hashing every pixel on each lookup. After a scaled pass, small or partial results are re-read from the original pixels so downscaled glyphs are not left misread.
+
 ### Changed
 
 - Region selection now freezes each display, dims the freeze at 46% black, and shows the original pixels inside the selection. Size labels report Retina pixels. Region results are cropped from the freeze instead of capturing a second time.
 - Capture start waits only the preference delay plus a 32 ms compositor settle, instead of a fixed 250 ms pad plus 150 ms.
 - Window hiding during capture is owned only by `CaptureWindowLifecycle`.
 - Apple offline translation no longer reads the DeepSeek Keychain item, so a Keychain error cannot block that path.
+- Apple offline screenshot translation batches blocks by detected source language, so English and Japanese on the same screenshot are not sent through one language pair.
 - Secondary text uses RGB 96/99/116 (≥ 5.6:1 on the light background). Toolbar labels are 10 pt. Animations honor Reduce Motion.
 
 ## [0.2.3](https://github.com/BenjaminXu24/LumaShot/releases/tag/v0.2.3) - 2026-10-27

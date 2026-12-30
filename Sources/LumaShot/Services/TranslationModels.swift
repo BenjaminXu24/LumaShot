@@ -201,11 +201,22 @@ struct AppleLanguagePair: Equatable {
     var targetIdentifier: String
 }
 
+struct AppleTranslationBatchItem: Equatable, Identifiable {
+    var id: String
+    var text: String
+}
+
 struct AppleTranslationRequest: Equatable, Identifiable {
     var id: UUID
     var text: String
     var sourceIdentifier: String?
     var targetIdentifier: String
+    var batch: [AppleTranslationBatchItem] = []
+}
+
+enum AppleTranslationDeadline {
+    /// Screenshot and OCR Apple translation must fail instead of waiting indefinitely.
+    static let seconds: TimeInterval = 20
 }
 
 enum AppleTranslationPrep: Equatable {

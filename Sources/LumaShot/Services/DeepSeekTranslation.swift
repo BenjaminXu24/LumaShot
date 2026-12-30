@@ -6,6 +6,7 @@ enum DeepSeekClientError: Error, Equatable {
     case httpStatus(Int)
     case emptyTranslation
     case transport
+    case timedOut
 }
 
 /// DeepSeek Chat Completions. The body is text only; callers must already have consent and a Keychain key.
@@ -15,6 +16,13 @@ enum DeepSeekTranslation {
     static let modelID = "deepseek-flash"
     static let endpoint = URL(string: "https://api.deepseek.com/chat/completions")!
     static let temperature = 0.2
+    /// Packet-gap timeout. DeepSeek keep-alive empty lines reset this timer, so it is not a total deadline.
+    static let requestTimeout: TimeInterval = 12
+    /// Hard cap for one Chat Completions call, including DeepSeek keep-alive waits.
+    static let resourceTimeout: TimeInterval = 20
+    /// Hard cap for a screenshot batch, which may carry more tokens than a two-sentence OCR translation.
+    static let batchResourceTimeout: TimeInterval = 28
+    static let fallbackConcurrency = 3
 
     struct ChatBody: Codable, Equatable {
         struct Message: Codable, Equatable {
@@ -26,12 +34,18 @@ enum DeepSeekTranslation {
             var type: String
         }
 
+        struct ResponseFormat: Codable, Equatable {
+            var type: String
+        }
+
         var model: String
         var messages: [Message]
         var thinking: Thinking
         var reasoning_effort: String
         var stream: Bool
         var temperature: Double
+        var max_tokens: Int
+        var response_format: ResponseFormat?
     }
 
     static func sessionConfiguration() -> URLSessionConfiguration {
@@ -40,8 +54,17 @@ enum DeepSeekTranslation {
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
-        configuration.timeoutIntervalForRequest = 45
+        configuration.timeoutIntervalForRequest = requestTimeout
+        configuration.timeoutIntervalForResource = batchResourceTimeout
+        configuration.httpMaximumConnectionsPerHost = 4
+        configuration.waitsForConnectivity = false
         return configuration
+    }
+
+    static let sharedSession = URLSession(configuration: sessionConfiguration())
+
+    static func maxTokens(for text: String) -> Int {
+        min(4_096, max(256, text.count * 2 + 96))
     }
 
     static func systemPrompt(source: TranslationLanguage?, target: TranslationLanguage) -> String {
@@ -92,16 +115,19 @@ enum DeepSeekTranslation {
     }
 
     static func batchBody(items: [BatchItem], target: TranslationLanguage = .chinese, model: String = modelID) throws -> ChatBody {
-        ChatBody(
+        let user = try batchUserContent(items: items)
+        return ChatBody(
             model: model,
             messages: [
                 ChatBody.Message(role: "system", content: batchSystemPrompt(target: target)),
-                ChatBody.Message(role: "user", content: try batchUserContent(items: items))
+                ChatBody.Message(role: "user", content: user)
             ],
             thinking: ChatBody.Thinking(type: "disabled"),
             reasoning_effort: "none",
             stream: false,
-            temperature: temperature
+            temperature: temperature,
+            max_tokens: maxTokens(for: user),
+            response_format: ChatBody.ResponseFormat(type: "json_object")
         )
     }
 
@@ -114,6 +140,7 @@ enum DeepSeekTranslation {
         let encoded = try JSONEncoder().encode(try batchBody(items: items, target: target, model: model))
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
+        request.timeoutInterval = batchResourceTimeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -176,7 +203,9 @@ enum DeepSeekTranslation {
             thinking: ChatBody.Thinking(type: "disabled"),
             reasoning_effort: "none",
             stream: false,
-            temperature: temperature
+            temperature: temperature,
+            max_tokens: maxTokens(for: text),
+            response_format: nil
         )
     }
 
@@ -191,6 +220,7 @@ enum DeepSeekTranslation {
         let encoded = try JSONEncoder().encode(body(text: text, source: source, target: target, model: model))
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
+        request.timeoutInterval = resourceTimeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -222,6 +252,8 @@ enum DeepSeekTranslation {
             return "DeepSeek 没有返回译文。请再试一次。"
         case .transport:
             return "无法连接 DeepSeek。请检查网络后再试。文字没有被保存。"
+        case .timedOut:
+            return "在线翻译超时。请再试一次。文字没有被保存。"
         case .httpStatus(let code):
             switch code {
             case 401:
@@ -233,6 +265,16 @@ enum DeepSeekTranslation {
             default:
                 return "在线翻译失败（HTTP \(code)）。文字没有被保存。"
             }
+        }
+    }
+
+    static func shouldFallbackBatch(_ error: Error) -> Bool {
+        guard let error = error as? DeepSeekClientError else { return false }
+        switch error {
+        case .invalidResponse, .emptyTranslation:
+            return true
+        case .emptyAPIKey, .httpStatus, .transport, .timedOut:
+            return false
         }
     }
 
@@ -249,7 +291,7 @@ enum DeepSeekTranslation {
     }
 }
 
-protocol TranslationTransport {
+protocol TranslationTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
 
@@ -257,7 +299,7 @@ struct URLSessionTranslationTransport: TranslationTransport {
     var session: URLSession
 
     init(session: URLSession? = nil) {
-        self.session = session ?? URLSession(configuration: DeepSeekTranslation.sessionConfiguration())
+        self.session = session ?? DeepSeekTranslation.sharedSession
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -269,17 +311,27 @@ struct URLSessionTranslationTransport: TranslationTransport {
             throw CancellationError()
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
+        } catch let error as URLError where error.code == .timedOut {
+            throw DeepSeekClientError.timedOut
         } catch {
             throw error
         }
     }
 }
 
-struct DeepSeekTranslator {
+struct DeepSeekTranslator: Sendable {
     var transport: TranslationTransport
+    var timeout: TimeInterval
+    var batchTimeout: TimeInterval
 
-    init(transport: TranslationTransport = URLSessionTranslationTransport()) {
+    init(
+        transport: TranslationTransport = URLSessionTranslationTransport(),
+        timeout: TimeInterval = DeepSeekTranslation.resourceTimeout,
+        batchTimeout: TimeInterval = DeepSeekTranslation.batchResourceTimeout
+    ) {
         self.transport = transport
+        self.timeout = timeout
+        self.batchTimeout = batchTimeout
     }
 
     func translate(
@@ -294,7 +346,7 @@ struct DeepSeekTranslator {
         let request = try DeepSeekTranslation.makeRequest(text: text, source: source, target: target, apiKey: trimmedKey)
         do {
             try Task.checkCancellation()
-            let (data, http) = try await transport.send(request)
+            let (data, http) = try await send(request, timeout: timeout)
             try Task.checkCancellation()
             return try DeepSeekTranslation.parse(data: data, statusCode: http.statusCode)
         } catch is CancellationError {
@@ -306,7 +358,8 @@ struct DeepSeekTranslator {
         }
     }
 
-    /// One structured request for many screenshot blocks. Invalid mappings fall back to per-item calls.
+    /// One structured request for many screenshot blocks. Parse failures fall back to bounded concurrent item calls.
+    /// Timeouts, transport errors, and HTTP failures do not fan out into more waiting.
     func translateBatch(
         items: [DeepSeekTranslation.BatchItem],
         target: TranslationLanguage = .chinese,
@@ -318,7 +371,7 @@ struct DeepSeekTranslator {
         try Task.checkCancellation()
         do {
             let request = try DeepSeekTranslation.makeBatchRequest(items: items, target: target, apiKey: trimmedKey)
-            let (data, http) = try await transport.send(request)
+            let (data, http) = try await send(request, timeout: batchTimeout)
             try Task.checkCancellation()
             return try DeepSeekTranslation.parseBatch(
                 data: data,
@@ -329,7 +382,36 @@ struct DeepSeekTranslator {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
-            return try await translateBatchFallback(items: items, target: target, apiKey: trimmedKey)
+            if DeepSeekTranslation.shouldFallbackBatch(error) {
+                return try await translateBatchFallback(items: items, target: target, apiKey: trimmedKey)
+            }
+            if let client = error as? DeepSeekClientError {
+                throw client
+            }
+            throw DeepSeekClientError.transport
+        }
+    }
+
+    private func send(_ request: URLRequest, timeout: TimeInterval) async throws -> (Data, HTTPURLResponse) {
+        let flag = TimeoutFlag()
+        return try await withThrowingTaskGroup(of: (Data, HTTPURLResponse).self) { group in
+            group.addTask {
+                try await self.transport.send(request)
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(max(timeout, 0.05) * 1_000_000_000))
+                flag.mark()
+                throw DeepSeekClientError.timedOut
+            }
+            do {
+                let result = try await group.next()!
+                group.cancelAll()
+                return result
+            } catch {
+                group.cancelAll()
+                if flag.isMarked { throw DeepSeekClientError.timedOut }
+                throw error
+            }
         }
     }
 
@@ -338,11 +420,49 @@ struct DeepSeekTranslator {
         target: TranslationLanguage,
         apiKey: String
     ) async throws -> [String: String] {
-        var mapping: [String: String] = [:]
-        for item in items {
-            try Task.checkCancellation()
-            mapping[item.id] = try await translate(text: item.text, source: nil, target: target, apiKey: apiKey)
+        let limit = max(1, min(DeepSeekTranslation.fallbackConcurrency, items.count))
+        return try await withThrowingTaskGroup(of: (String, String).self) { group in
+            var iterator = items.makeIterator()
+            var inFlight = 0
+            func enqueueNext() {
+                guard let item = iterator.next() else { return }
+                inFlight += 1
+                group.addTask {
+                    let translated = try await self.translate(
+                        text: item.text,
+                        source: nil,
+                        target: target,
+                        apiKey: apiKey
+                    )
+                    return (item.id, translated)
+                }
+            }
+            for _ in 0..<limit { enqueueNext() }
+            var mapping: [String: String] = [:]
+            while inFlight > 0 {
+                let (id, translated) = try await group.next()!
+                inFlight -= 1
+                mapping[id] = translated
+                enqueueNext()
+            }
+            return mapping
         }
-        return mapping
+    }
+}
+
+private final class TimeoutFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var marked = false
+
+    func mark() {
+        lock.lock()
+        marked = true
+        lock.unlock()
+    }
+
+    var isMarked: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return marked
     }
 }
