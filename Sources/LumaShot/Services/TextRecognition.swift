@@ -346,6 +346,16 @@ enum VisionLanguageSupport {
     }
 }
 
+/// Observable Vision work for tests. Counts stay independent of shared-host wall clocks.
+struct VisionOCRWork: Equatable {
+    var cacheHits = 0
+    var cacheMisses = 0
+    var visionPasses = 0
+    var recoveryPasses = 0
+    var lastPreparedWidth = 0
+    var lastPreparedHeight = 0
+}
+
 /// Reuses Vision line results for the same bitmap and language profile so a second
 /// 识别文字 or 截图翻译 on an unchanged image does not pay for OCR again.
 final class VisionLineCache: @unchecked Sendable {
@@ -353,6 +363,14 @@ final class VisionLineCache: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [(key: String, lines: [TextRecognition.RecognizedLine])] = []
     private let limit = 6
+    private static let workLock = NSLock()
+    private static var work = VisionOCRWork()
+
+    static func ocrWork() -> VisionOCRWork {
+        workLock.lock()
+        defer { workLock.unlock() }
+        return work
+    }
 
     func lines(
         image: CGImage,
@@ -368,7 +386,11 @@ final class VisionLineCache: @unchecked Sendable {
             automaticallyDetectsLanguage: automaticallyDetectsLanguage
         )
         let fingerprintMs = (CFAbsoluteTimeGetCurrent() - fingerprintStart) * 1000
-        if let cached = cached(key) { return cached }
+        if let cached = cached(key) {
+            Self.recordCacheHit()
+            return cached
+        }
+        Self.recordCacheMiss()
         let recognized = try await Self.perform(
             image: image,
             languages: languages,
@@ -468,6 +490,7 @@ final class VisionLineCache: @unchecked Sendable {
                 do {
                     let scaleStart = CFAbsoluteTimeGetCurrent()
                     let prepared = OCRImagePrep.imageForVision(image)
+                    Self.recordPrepared(prepared)
                     let scaleMs = (CFAbsoluteTimeGetCurrent() - scaleStart) * 1000
                     let visionStart = CFAbsoluteTimeGetCurrent()
                     var lines = try recognize(
@@ -481,6 +504,7 @@ final class VisionLineCache: @unchecked Sendable {
                     let recoveryStart = CFAbsoluteTimeGetCurrent()
                     #endif
                     if OCRTileFallback.shouldRetry(lines: lines, image: prepared) {
+                        Self.recordRecoveryPass()
                         lines = try recognizeTiles(
                             prepared,
                             languages: languages,
@@ -491,6 +515,7 @@ final class VisionLineCache: @unchecked Sendable {
                     // Scaled tiles can locate text and still misread small glyphs.
                     // Re-read the original pixels whenever the working bitmap was reduced.
                     if OCRTileFallback.shouldRefine(lines: lines, original: image, prepared: prepared) {
+                        Self.recordRecoveryPass()
                         let refined = try refineFromOriginal(
                             image,
                             lines: lines,
@@ -504,6 +529,7 @@ final class VisionLineCache: @unchecked Sendable {
                     }
                     if lines.isEmpty, max(image.width, image.height) >= OCRTileFallback.minimumLongSide,
                        prepared.width != image.width || prepared.height != image.height {
+                        Self.recordRecoveryPass()
                         lines = try recognizeTiles(
                             image,
                             languages: languages,
@@ -529,12 +555,44 @@ final class VisionLineCache: @unchecked Sendable {
         }
     }
 
+    private static func recordCacheHit() {
+        workLock.lock()
+        work.cacheHits += 1
+        workLock.unlock()
+    }
+
+    private static func recordCacheMiss() {
+        workLock.lock()
+        work.cacheMisses += 1
+        workLock.unlock()
+    }
+
+    private static func recordVisionPass() {
+        workLock.lock()
+        work.visionPasses += 1
+        workLock.unlock()
+    }
+
+    private static func recordRecoveryPass() {
+        workLock.lock()
+        work.recoveryPasses += 1
+        workLock.unlock()
+    }
+
+    private static func recordPrepared(_ image: CGImage) {
+        workLock.lock()
+        work.lastPreparedWidth = image.width
+        work.lastPreparedHeight = image.height
+        workLock.unlock()
+    }
+
     private static func recognize(
         _ image: CGImage,
         languages: [String],
         usesLanguageCorrection: Bool,
         automaticallyDetectsLanguage: Bool
     ) throws -> [TextRecognition.RecognizedLine] {
+        recordVisionPass()
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.revision = VNRecognizeTextRequest.currentRevision
