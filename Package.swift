@@ -34,6 +34,7 @@ let package = Package(
         .executableTarget(
             name: "LumaShot",
             path: "Sources/LumaShot",
+            resources: [.copy("OCRModels")],
             swiftSettings: disableTranslationAutolink,
             linkerSettings: [
                 .linkedFramework("AppKit"), .linkedFramework("SwiftUI"),

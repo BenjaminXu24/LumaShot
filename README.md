@@ -93,6 +93,12 @@ Hold **Shift** for constrained arrows, squares, or circles. **Option + drag** pa
 
 Use **体验标注 / Try annotations** to open a generated practice image without screen access. **打开图片 / Open image** imports PNG, JPEG, HEIC, TIFF, or WebP images.
 
+### On-device text recognition
+
+Choose **识别文字** in the editor for the whole image or select a region. On macOS 15 and later, the [bundled PP-OCRv5 mobile models](Sources/LumaShot/OCRModels/NOTICE) can return text while Vision initializes. A quick result is ready to copy or translate. For other languages or a second reading, choose **用系统重新识别**. Cancelling the retry or getting no usable text preserves the first result. macOS 14 uses Vision.
+
+The model files and character dictionary are distributed under the [Apache License 2.0](Sources/LumaShot/OCRModels/LICENSE). They run locally using Core ML.
+
 ## Local data
 
 Original captures are stored in `~/Library/Application Support/LumaShot/Captures/`. The oldest are removed when more than 100 captures are retained. History deletion removes the app's copy; separately exported images stay in their chosen locations.
@@ -110,6 +116,8 @@ swift test
 ./scripts/build.sh
 open build/LumaShot.app
 ```
+
+Run `build/LumaShot.app/Contents/MacOS/LumaShot --benchmark-ocr` in a fresh process to measure the first OCR request and repeated lookup on a built-in mixed Chinese/English screenshot. It leaves capture history and translation services untouched. Timings exclude application startup and window presentation.
 
 Open `Package.swift` in Xcode to develop. For a verified universal archive and checksum:
 

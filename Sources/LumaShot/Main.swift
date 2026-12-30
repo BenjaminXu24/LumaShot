@@ -5,6 +5,22 @@ import SwiftUI
 struct LumaShotMain {
     @MainActor static func main() {
         let app = NSApplication.shared
+        if CommandLine.arguments.contains("--benchmark-ocr") {
+            // Run the shipped resources without loading capture history,
+            // installing shortcuts, accessing credentials or showing the UI.
+            app.setActivationPolicy(.prohibited)
+            Task { @MainActor in
+                do {
+                    try await ScreenshotTranslationFixture.benchmarkOCR()
+                    exit(EXIT_SUCCESS)
+                } catch {
+                    fputs("OCR benchmark failed: \(error)\n", stderr)
+                    exit(EXIT_FAILURE)
+                }
+            }
+            app.run()
+            return
+        }
         let delegate = AppDelegate()
         app.delegate = delegate
         delegate.model.setDockIcon(delegate.model.showDockIcon)

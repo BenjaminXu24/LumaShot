@@ -1,0 +1,18 @@
+PaddleOCR
+Copyright 2020-present PaddlePaddle Authors
+Licensed under the Apache License, Version 2.0
+
+LumaShot includes PP-OCRv5 mobile detection and recognition weights.
+The Core ML conversions are provided by gsdali/coreml-paddleocr, Apache 2.0.
+https://github.com/gsdali/coreml-paddleocr/tree/2a574c0a2397b9e7b3e7427083f91096d22c0f43/artefacts
+Source models:
+https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det
+https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec
+
+characters.json is the PostProcess.character_dict sequence extracted and
+re-encoded as JSON by LumaShot from PaddlePaddle's inference.yml (Apache 2.0).
+https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec/blob/682f20538d8c086cb2128e5cfac775e6c4904e85/inference.yml
+SHA-256 of inference.yml: 5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e
+
+LumaShot compiles the unmodified model packages with Apple's Core ML
+compiler for the macOS application. See LICENSE in this folder for terms.

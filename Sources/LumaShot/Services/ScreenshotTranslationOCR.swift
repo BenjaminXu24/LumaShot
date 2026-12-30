@@ -21,9 +21,9 @@ enum ScreenshotTranslationGrouping {
         return mergeParagraphs(mergedRows)
     }
 
-    private static func clusterRows(_ lines: [TextRecognition.RecognizedLine]) -> [[TextRecognition.RecognizedLine]] {
+    static func clusterRows(_ lines: [TextRecognition.RecognizedLine]) -> [[TextRecognition.RecognizedLine]] {
         let sorted = lines.sorted { lhs, rhs in
-            if abs(lhs.boundingBox.midY - rhs.boundingBox.midY) > 0.0001 {
+            if lhs.boundingBox.midY != rhs.boundingBox.midY {
                 return lhs.boundingBox.midY > rhs.boundingBox.midY
             }
             return lhs.boundingBox.minX < rhs.boundingBox.minX
@@ -43,8 +43,8 @@ enum ScreenshotTranslationGrouping {
     private static func sameRow(_ lhs: TextRecognition.RecognizedLine, _ rhs: TextRecognition.RecognizedLine) -> Bool {
         let overlap = verticalOverlap(lhs.boundingBox, rhs.boundingBox)
         let minHeight = min(lhs.boundingBox.height, rhs.boundingBox.height)
-        if minHeight > 0, overlap / minHeight >= sameLineOverlap { return true }
-        return abs(lhs.boundingBox.midY - rhs.boundingBox.midY) <= TextRecognition.sameLineThreshold
+        // A fixed fraction of the screen can span several rows of 5K text.
+        return minHeight > 0 && overlap / minHeight >= sameLineOverlap
     }
 
     private static func mergeRow(_ row: [TextRecognition.RecognizedLine]) -> [TextRecognition.RecognizedLine] {

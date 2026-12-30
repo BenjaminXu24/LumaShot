@@ -19,6 +19,22 @@ mkdir -p "$TASK_APP/Contents/MacOS" "$TASK_APP/Contents/Resources"
 cp "$TASK_BINARY" "$TASK_APP/Contents/MacOS/LumaShot"
 cp Resources/Info.plist "$TASK_APP/Contents/Info.plist"
 cp LICENSE "$TASK_APP/Contents/Resources/LICENSE.txt"
+TASK_OCR_SOURCE="$TASK_ROOT/Sources/LumaShot/OCRModels"
+TASK_OCR_DEST="$TASK_APP/Contents/Resources/OCRModels"
+TASK_MACOS_SDK="$(xcrun --sdk macosx --show-sdk-version)"
+mkdir -p "$TASK_OCR_DEST"
+for model in pp_ocrv5_det_960 pp_ocrv5_rec_48x320; do
+    if (( ${TASK_MACOS_SDK%%.*} >= 15 )); then
+        xcrun coremlcompiler compile "$TASK_OCR_SOURCE/$model.mlpackage" "$TASK_OCR_DEST"
+        test -s "$TASK_OCR_DEST/$model.mlmodelc/coremldata.bin"
+        test -s "$TASK_OCR_DEST/$model.mlmodelc/weights/weight.bin"
+    else
+        # Older SDKs cannot compile the macOS 15 model format. A newer
+        # runtime can still load the same source resources as SwiftPM.
+        ditto "$TASK_OCR_SOURCE/$model.mlpackage" "$TASK_OCR_DEST/$model.mlpackage"
+    fi
+done
+cp "$TASK_OCR_SOURCE"/{characters.json,LICENSE,NOTICE} "$TASK_OCR_DEST/"
 swift scripts/generate-icon.swift "$TASK_ROOT/build"
 cp build/AppIcon.icns "$TASK_APP/Contents/Resources/AppIcon.icns"
 if [[ -n "$TASK_SIGNING_HASH" ]]; then

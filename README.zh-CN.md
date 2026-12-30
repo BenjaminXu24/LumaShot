@@ -72,6 +72,12 @@
 
 「体验标注」提供本地生成的练习图，不需要屏幕权限。「打开图片」可编辑现有 PNG、JPEG、HEIC、TIFF、WebP，也可以将图片文件通过 Finder 的「打开方式」交给本应用。
 
+## 识别文字
+
+在编辑器中点击「识别文字」可识别整张图片，也可以框选需要的区域。识别过程在本机完成，标注和马赛克会先应用到待识别的图片上。
+
+macOS 15 及以上内置 [PP-OCRv5 移动版模型](Sources/LumaShot/OCRModels/NOTICE)。系统首次准备识别或响应较慢时，可以先拿到快速结果，直接选取、复制或翻译。遇到其他语言或文字有误，点击「用系统重新识别」。系统识别期间仍可复制已有文字，取消或识别失败会保留原文。macOS 14 继续使用系统识别。
+
 ## 翻译
 
 识别出文字后，可以在结果里一键翻译。语言为中文、English 和 Filipino。原文可以自动检测，也可以手动指定；目标语言从这三种里选择。快捷键是 Command + T。可以分别复制原文、译文，或两者一起复制。
@@ -102,6 +108,8 @@ swift test
 ./scripts/build.sh --universal
 open build/LumaShot.app
 ```
+
+在新进程中运行 `build/LumaShot.app/Contents/MacOS/LumaShot --benchmark-ocr`，可用内置的 1280 × 800 中英混排样图测量首次识别和缓存复用耗时。它不会读取截图历史或调用翻译服务。计时从识别请求开始，不含应用启动和窗口动画。
 
 `--universal` 构建同时支持 Apple Silicon 与 Intel 的应用；默认构建当前 Mac 架构。Swift Package 可直接由 Xcode 打开。
 

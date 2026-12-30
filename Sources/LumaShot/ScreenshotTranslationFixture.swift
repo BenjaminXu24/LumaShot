@@ -60,6 +60,27 @@ enum ScreenshotTranslationFixture {
         ImageEncoding.cgImage(from: makeImage())
     }
 
+    /// Use the same mixed-language image in a new process for each first-use
+    /// sample. The second call also checks reuse between OCR and translation.
+    @MainActor
+    static func benchmarkOCR() async throws {
+        enum Failure: Error { case missingFixture, missingText, cacheMismatch }
+        guard let image = makeCGImage() else { throw Failure.missingFixture }
+        let start = ProcessInfo.processInfo.systemUptime
+        let first = try await VisionTextRecognizer().read(image)
+        let split = ProcessInfo.processInfo.systemUptime
+        let lines = try await VisionLineRecognizer.screenshot().recognizeLines(image)
+        let end = ProcessInfo.processInfo.systemUptime
+        print(String(format: "OCR first=%.1fms repeat=%.1fms reader=%@ lines=%d",
+                     (split - start) * 1000, (end - split) * 1000, first.isQuick ? "local" : "vision", lines.count))
+        guard first.text.contains("产品"), first.text.localizedCaseInsensitiveContains("summary") else {
+            throw Failure.missingText
+        }
+        guard TextRecognition.transcript(lines) == first.text, VisionLineCache.ocrWork().cacheHits == 1 else {
+            throw Failure.cacheMismatch
+        }
+    }
+
     private static func draw(
         _ string: String,
         x: CGFloat,

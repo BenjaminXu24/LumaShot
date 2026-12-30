@@ -47,10 +47,6 @@ struct OCRResultSheet: View {
             header
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Text("识别只在本机完成，不会上传图片。\(TranslationPrivacyCopy.standard)")
-                .font(.system(size: 11))
-                .foregroundStyle(muted)
-                .fixedSize(horizontal: false, vertical: true)
             footer
         }
         .padding(22)
@@ -106,12 +102,25 @@ struct OCRResultSheet: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("识别文字").font(.system(size: 16, weight: .semibold))
                 if let scope = session.phase.scope {
-                    Text(scope)
+                    Text(session.retry == .unavailable ? scope : "\(scope) · 快速识别")
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(muted)
                 }
             }
             Spacer(minLength: 0)
+            if session.retry == .running {
+                ProgressView().controlSize(.small)
+                Text("系统识别中…").font(.callout).foregroundStyle(muted)
+                Button("取消重识别") { session.cancelRetry() }
+                    .controlSize(.small)
+            } else if session.retry != .unavailable && !showsTranslationPane {
+                if session.retry == .failed {
+                    Text("系统未能识别").font(.callout).foregroundStyle(muted)
+                }
+                Button("用系统重新识别") { session.retryWithSystem() }
+                    .controlSize(.small)
+                    .help("其他语言或文字有误时，可以用系统识别。首次使用可能需要较长时间。")
+            }
         }
     }
 
@@ -213,8 +222,8 @@ struct OCRResultSheet: View {
                         .accessibilityLabel("取消翻译")
                 }
             }
-            Text(selectedEngine == .apple ? "在这台 Mac 上翻译，不发送文字。" : "只会发送识别出的文字，不发送图片。")
-                .font(.system(size: 11))
+            Text(selectedEngine == .apple ? "文字识别和翻译都在这台 Mac 上完成。" : TranslationPrivacyCopy.standard)
+                .font(.system(size: 12))
                 .foregroundStyle(muted)
         }
     }
@@ -306,10 +315,12 @@ struct OCRResultSheet: View {
             .background(Palette.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.border))
         } else {
-            Text("没有识别到文字")
-                .font(.system(size: 14))
-                .foregroundStyle(muted)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 8) {
+                Text("没有识别到文字").font(.system(size: 14, weight: .medium))
+                Text(session.retry == .available ? "可以用系统重新识别，或框选文字所在区域再试。" : "请框选文字所在区域再试。")
+                    .font(.callout).foregroundStyle(muted)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -363,6 +374,7 @@ struct OCRResultSheet: View {
 
     private func startTranslation() {
         guard case .result(let text, _) = session.phase else { return }
+        session.cancelRetry()
         copiedKind = nil
         translationSession.requestTranslation(
             text: text,

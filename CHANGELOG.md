@@ -4,6 +4,7 @@
 
 ### Added
 
+- On macOS 15 and later, a bundled CPU reader can return local OCR results while Vision prepares its models. The editor lets you retry with Vision while keeping the first result available. Use `--benchmark-ocr` to check first-use and repeat timings on a synthetic screenshot.
 - Screenshot translation in the editor: on-device OCR, keep Chinese, overlay Simplified Chinese on non-Chinese text, and toggle between the translated image and the original.
 - The screenshot editor closes after a successful copy or save. OCR and screenshot translation keep the editor open.
 - Full light and dark appearance, with Follow System / Light / Dark in Settings. The default follows the system and the choice is persisted.
@@ -12,8 +13,9 @@
 
 ### Fixed
 
+- Dense text on tall screenshots stays in reading order. The local reader combines overlapping detection boxes before transcribing sentences across tile boundaries.
 - Online translation no longer waits through DeepSeek keep-alive empty lines for minutes. Each request has a hard deadline, timeouts do not fan out into serial retries, and screenshot OCR results are reused for the same image.
-- First-run OCR on Retina and 5K screenshots no longer feeds every pixel to Vision. Oversized bitmaps are scaled uniformly, 识别文字 and 截图翻译 share one boxed result, and a large screenshot that returns no lines is retried in overlapping tiles. OCR cache keys sample image content so a later screenshot of the same size cannot reuse another image's text, without hashing every pixel on each lookup. After a scaled pass, small or partial results are re-read from the original pixels so downscaled glyphs are not left misread.
+- First-run OCR on Retina and 5K screenshots no longer feeds every pixel to Vision. Oversized bitmaps are scaled uniformly, 识别文字 and 截图翻译 share one boxed result, and a large screenshot that returns no lines is retried in overlapping tiles. Identical in-flight reads are shared. Cache keys include all image bytes so a small edit, including a single digit, invalidates the result. After a scaled pass, small or partial results are re-read from the original pixels so downscaled glyphs are not left misread.
 - OCR performance tests no longer fail CI because a shared Mac runner is briefly slow. They still print wall-clock `PERF` timings, and they now fail when Vision receives an oversized bitmap, a dense screenshot starts recovery OCR, or a repeated recognition misses the cache.
 
 ### Changed
